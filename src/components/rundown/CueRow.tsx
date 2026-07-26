@@ -516,7 +516,7 @@ export function CueRow({
               onChange={(e) => setStartInput(e.target.value)}
               onBlur={saveStart}
               onKeyDown={(e) => { if (e.key === 'Enter') saveStart(); if (e.key === 'Escape') setEditingStart(false) }}
-              className="w-full bg-[#0a0a0d] border border-[#f0a838] px-1 py-0.5 text-xs text-[#eef0f3] font-mono outline-none"
+              className="w-full bg-transparent border-b border-[#f0a838] px-1 py-0.5 text-xs text-[#eef0f3] font-mono outline-none"
             />
           ) : isHard || isFirst ? (
             <span
@@ -565,7 +565,7 @@ export function CueRow({
                 onChange={(e) => setDurationInput(e.target.value)}
                 onBlur={saveDuration}
                 onKeyDown={(e) => { if (e.key === 'Enter') saveDuration(); if (e.key === 'Escape') setEditingDuration(false) }}
-                className="w-full bg-[#0a0a0d] border border-[#f0a838] px-1 py-0.5 text-[13px] text-[#eef0f3] font-mono outline-none"
+                className="w-full bg-transparent border-b border-[#f0a838] px-1 py-0.5 text-[13px] text-[#eef0f3] font-mono outline-none"
               />
               {/* The auto-duration option only surfaces here, as part of editing — not as a persistent badge */}
               {cue.scripts.length > 0 && (
@@ -689,7 +689,7 @@ export function CueRow({
               onSave={saveTitleHtml}
               selectAllOnFocus={selectTitleOnFocus}
               getSuggestions={getFieldSuggestions ? (q) => getFieldSuggestions('title', q) : undefined}
-              editorClassName="tiptap-cell focus:outline-none w-full text-[15px] font-medium"
+              editorClassName="tiptap-cell focus:outline-none w-full text-[15px] font-medium border-b border-[#f0a838]"
               className="w-full"
             />
           ) : (
@@ -711,7 +711,7 @@ export function CueRow({
               initialContent={cue.subtitle ?? ''}
               onSave={saveSubtitleHtml}
               getSuggestions={getFieldSuggestions ? (q) => getFieldSuggestions('subtitle', q) : undefined}
-              editorClassName="tiptap-cell focus:outline-none w-full text-xs mt-0.5"
+              editorClassName="tiptap-cell focus:outline-none w-full text-xs mt-0.5 border-b border-[#f0a838]"
               className="w-full mt-0.5"
             />
           ) : cue.subtitle ? (

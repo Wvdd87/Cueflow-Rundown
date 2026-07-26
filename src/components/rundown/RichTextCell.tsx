@@ -363,8 +363,10 @@ function CellTipTap({
     },
     editorProps: {
       attributes: {
+        // Edit-mode indicator is an underline only (transparent bg, no full box),
+        // matching the title column — the outer cell ring shows selection.
         class:
-          'tiptap-cell prose-invert focus:outline-none min-h-[28px] px-2 py-1 text-sm text-[#eef0f3]',
+          'tiptap-cell prose-invert focus:outline-none min-h-[28px] px-2 py-1 text-sm text-[#eef0f3] border-b border-[#f0a838]',
       },
       // Plain Enter is reserved for grid navigation (confirm + move down a row);
       // Shift+Enter still inserts a line break via the default HardBreak binding.

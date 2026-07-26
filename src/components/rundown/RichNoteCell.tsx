@@ -48,9 +48,6 @@ export function RichNoteCell({
         initialContent={value}
         accent={accent}
         placeholder={placeholder}
-        // In the grid the outer cell focus ring is the border (#76); elsewhere
-        // (shared view) keep the editor's own bordered box.
-        bordered={cellFocused === undefined}
         onSave={(html) => {
           setEditing(false)
           if (html !== value) onSave(html)
@@ -90,13 +87,11 @@ function NoteTipTap({
   accent,
   placeholder,
   onSave,
-  bordered = true,
 }: {
   initialContent: string
   accent: string
   placeholder: string
   onSave: (html: string) => void
-  bordered?: boolean
 }) {
   const wrapperRef = useRef<HTMLDivElement>(null)
   const savedRef = useRef(false)
@@ -163,13 +158,11 @@ function NoteTipTap({
       }}
     >
       <BubbleTipTapToolbar editor={editor as Editor} />
-      {bordered ? (
-        <div className="bg-[#0a0a0d] border" style={{ borderColor: accent }}>
-          <EditorContent editor={editor} />
-        </div>
-      ) : (
+      {/* Edit-mode indicator is an underline only — transparent bg, no full box —
+          matching the title/custom-text columns. */}
+      <div style={{ borderBottom: `1px solid ${accent}` }}>
         <EditorContent editor={editor} />
-      )}
+      </div>
     </div>
   )
 }
