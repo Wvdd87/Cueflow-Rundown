@@ -23,10 +23,6 @@ interface RichNoteCellProps {
   textColor?: string
   placeholder?: string
   testId?: string
-  /** In the admin grid this is the cell's focus state — two-stage interaction
-   *  (#77): a single click edits only when the cell is already focused. Left
-   *  undefined outside the grid (shared view) where a single click still edits. */
-  cellFocused?: boolean
 }
 
 const isEmptyHtml = (html: string) => !html || html === '<p></p>'
@@ -38,7 +34,6 @@ export function RichNoteCell({
   textColor = '#e8c98a',
   placeholder = 'Private note…',
   testId,
-  cellFocused,
 }: RichNoteCellProps) {
   const [editing, setEditing] = useState(false)
 
@@ -59,12 +54,13 @@ export function RichNoteCell({
   const empty = isEmptyHtml(value)
   const cls = 'tiptap-cell w-full min-h-[28px] px-2 py-1 text-[13px] cursor-text break-words [overflow-wrap:anywhere] leading-[1.4]'
   const style = { color: empty ? '#5a5c66' : textColor, fontStyle: empty ? ('italic' as const) : ('normal' as const) }
+  // Clicking the field edits immediately; clicking the cell area outside it
+  // just selects (handled by the row's capture-phase focus).
   const startEditing = () => setEditing(true)
-  const clickToEdit = () => { if (cellFocused === undefined || cellFocused) setEditing(true) }
 
   if (empty) {
     return (
-      <div data-testid={testId} data-cell-trigger onClick={clickToEdit} onDoubleClick={startEditing} className={cls} style={style}>
+      <div data-testid={testId} data-cell-trigger onClick={startEditing} className={cls} style={style}>
         {placeholder}
       </div>
     )
@@ -73,8 +69,7 @@ export function RichNoteCell({
     <div
       data-testid={testId}
       data-cell-trigger
-      onClick={clickToEdit}
-      onDoubleClick={startEditing}
+      onClick={startEditing}
       className={cls}
       style={style}
       dangerouslySetInnerHTML={{ __html: value }}
@@ -110,7 +105,7 @@ function NoteTipTap({
     autofocus: 'end',
     editorProps: {
       attributes: {
-        class: 'tiptap-cell prose-invert focus:outline-none min-h-[28px] px-2 py-1 text-[13px] text-[#eef0f3]',
+        class: 'tiptap-cell prose-invert focus:outline-none min-h-[28px] px-0 py-1 text-[13px] text-[#eef0f3]',
       },
       // Plain Enter is reserved for grid navigation (confirm + move down a row);
       // Shift+Enter still inserts a line break via the default HardBreak binding.
@@ -158,9 +153,10 @@ function NoteTipTap({
       }}
     >
       <BubbleTipTapToolbar editor={editor as Editor} />
-      {/* Edit-mode indicator is an underline only — transparent bg, no full box —
-          matching the title/custom-text columns. */}
-      <div style={{ borderBottom: `1px solid ${accent}` }}>
+      {/* Edit-mode indicator is an underline only — transparent bg, no full box,
+          inset from the cell edges (mx-2) so it reads as an underline, not a
+          rectangle — matching the title/custom-text columns. */}
+      <div className="mx-2" style={{ borderBottom: `1px solid ${accent}` }}>
         <EditorContent editor={editor} />
       </div>
     </div>

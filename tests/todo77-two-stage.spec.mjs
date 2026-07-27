@@ -1,6 +1,5 @@
-// Todo #77 — two-stage cell interaction: a single click SELECTS (focus mode)
-// only; a second click on the focused cell, a double-click, or Enter/Space
-// enters edit mode. Verified for a custom text column and the duration column.
+// Cell interaction model: clicking directly IN a text field enters edit mode
+// immediately; clicking the cell area OUTSIDE the field only selects it.
 // Run: node tests/todo77-two-stage.spec.mjs
 import { chromium } from 'playwright'
 const BASE = 'http://localhost:3000'
@@ -34,31 +33,28 @@ try {
   const col = () => page.getByTestId('richtext-cell').first()
   const dur = () => page.locator('[data-cue-id]').first().locator('[data-col-id="dur"]')
 
-  // Custom column — single click selects only (no edit)
+  // Custom column — a single click on the field edits immediately
   await page.mouse.click(700, 8); await page.waitForTimeout(200)
   await col().click(); await page.waitForTimeout(400)
-  check(!(await editing()), 'custom column: first click selects (no edit)')
-  // second click on the focused cell enters edit
-  await col().click(); await page.waitForTimeout(400)
-  check(await editing(), 'custom column: second click enters edit mode')
+  check(await editing(), 'custom column: single click on the field edits immediately')
   await page.mouse.click(700, 8); await page.waitForTimeout(300)
 
-  // Enter enters edit on a focused cell
-  await col().click(); await page.waitForTimeout(400) // focus
-  await page.keyboard.press('Enter'); await page.waitForTimeout(400)
-  check(await editing(), 'custom column: Enter on a focused cell enters edit mode')
+  // Duration — a single click edits immediately
+  await dur().click(); await page.waitForTimeout(400)
+  check(await editing(), 'duration: single click edits immediately')
   await page.keyboard.press('Escape'); await page.mouse.click(700, 8); await page.waitForTimeout(300)
 
-  // Double-click enters edit directly
-  await col().dblclick(); await page.waitForTimeout(400)
-  check(await editing(), 'custom column: double-click enters edit mode')
+  // Title field — single click edits
+  const titleBtn = page.locator('[data-cue-id]').first().locator('[data-col-id="title"] [data-cell-trigger]').first()
+  await titleBtn.click(); await page.waitForTimeout(400)
+  check(await editing(), 'title: single click on the field edits immediately')
   await page.mouse.click(700, 8); await page.waitForTimeout(300)
 
-  // Duration — single click selects only, second click / dblclick edits
-  await dur().click(); await page.waitForTimeout(400)
-  check(!(await editing()), 'duration: first click selects (no immediate edit)')
-  await dur().click(); await page.waitForTimeout(400)
-  check(await editing(), 'duration: second click enters edit mode')
+  // Clicking the cell area OUTSIDE the field (bottom of the title cell) only selects
+  const box = await page.locator('[data-cue-id]').first().locator('[data-col-id="title"]').boundingBox()
+  await page.mouse.click(box.x + box.width - 12, box.y + box.height - 6) // bottom-right empty area
+  await page.waitForTimeout(400)
+  check(!(await editing()), 'clicking the empty cell area selects (does not edit)')
 
   console.log(`\nRESULT: ${pass} passed, ${fail} failed`)
 } catch (e) {
