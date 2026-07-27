@@ -15,6 +15,8 @@ import {
   Italic,
   List,
   ListOrdered,
+  Image as ImageIcon,
+  Paperclip,
   ChevronDown,
   Highlighter,
   RemoveFormatting,
@@ -466,10 +468,11 @@ function CellTipTap({
       }}
     >
       <BubbleTipTapToolbar editor={editor} />
-      {/* No inner border/box or file toolbar (#76): the outer cell's focus ring
-          is the only border, matching the title column. Rich-text formatting is
-          still available via the selection bubble toolbar. */}
+      {/* Single clean border (#76): no inner box. The image/attach buttons float
+          in the top-right corner so a plain text field stays borderless while
+          file upload stays one click away (drag-drop + paste also work). */}
       <EditorContent editor={editor} />
+      <FileToolbar onFiles={handleFiles} />
       <CellSuggestions
         suggestions={suggestions}
         highlighted={highlighted}
@@ -485,6 +488,68 @@ function CellTipTap({
   )
 }
 
+
+// ─── File upload toolbar (floats top-right while editing) ─────────────────────
+
+/**
+ * Image + attach buttons. Absolutely positioned inside CellTipTap's `relative`
+ * wrapper so it overlays the top-right corner instead of adding an inner
+ * bordered box — keeping the single clean cell border from #76. Sits inside the
+ * wrapper, so its clicks land in the editor's outside-click skip zone.
+ */
+function FileToolbar({ onFiles }: { onFiles: (files: File[]) => void }) {
+  const imageInputRef = useRef<HTMLInputElement>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const btnCls =
+    'p-1 rounded text-[#7c7e8a] hover:text-[#c8c9d0] hover:bg-[#1d1d24] transition-colors'
+
+  return (
+    <div className="absolute top-0.5 right-0.5 z-10 flex items-center gap-0.5 rounded bg-[#0a0a0d]/85 backdrop-blur-sm">
+      <button
+        type="button"
+        data-testid="cell-image-btn"
+        onMouseDown={(e) => { e.preventDefault(); imageInputRef.current?.click() }}
+        className={btnCls}
+        title="Insert image"
+      >
+        <ImageIcon className="w-3.5 h-3.5" />
+      </button>
+      <input
+        ref={imageInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        hidden
+        onChange={(e) => {
+          const files = Array.from(e.target.files ?? [])
+          if (files.length) onFiles(files)
+          e.target.value = ''
+        }}
+      />
+      <button
+        type="button"
+        data-testid="cell-file-btn"
+        onMouseDown={(e) => { e.preventDefault(); fileInputRef.current?.click() }}
+        className={btnCls}
+        title="Attach file (PDF, DOCX, CSV, video, audio)"
+      >
+        <Paperclip className="w-3.5 h-3.5" />
+      </button>
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        hidden
+        onChange={(e) => {
+          const files = Array.from(e.target.files ?? [])
+          if (files.length) onFiles(files)
+          e.target.value = ''
+        }}
+      />
+    </div>
+  )
+}
 
 // ─── Bubble toolbar (appears above text selection) ────────────────────────────
 
