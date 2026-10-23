@@ -1,0 +1,66 @@
+# Supabase keep-alive
+#
+# Runs a real SELECT against the "teams" table every 2 days so the
+# free-tier Supabase project ("Cueflow Rundown") is not auto-paused after
+# 7 days of inactivity. This is a free-tier workaround: Supabase Pro
+# removes auto-pausing entirely, and this workflow can then be deleted.
+#
+# Required repository secrets (Settings > Secrets and variables > Actions):
+#   SUPABASE_URL       e.g. https://<project-ref>.supabase.co
+#   SUPABASE_ANON_KEY  the project's anon (legacy eyJ...) API key
+#
+# Health check:
+#   PASS  HTTP 200 and the body is a JSON array. An empty [] is EXPECTED
+#         and healthy: RLS filters all rows for the anon key, but the
+#         query still runs in Postgres, which counts as activity.
+#   FAIL  401        bad or rotated key
+#         400 / 404  wrong table or column name
+#         5xx / 000  project paused or down (000 = no response)
+#
+# The repo is public: the URL and key come from secrets only, and the
+# response body is never printed to the log.
+
+name: Supabase keep-alive
+
+on:
+  schedule:
+    - cron: '0 6 */2 * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Query teams table
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "::error::SUPABASE_URL and/or SUPABASE_ANON_KEY secret is not set"
+            exit 1
+          fi
+
+          body_file="$(mktemp)"
+          status="$(curl -sS -o "$body_file" -w '%{http_code}' \
+            --max-time 30 --retry 2 --retry-delay 10 \
+            "${SUPABASE_URL%/}/rest/v1/teams?select=id&limit=1" \
+            -H "apikey: $SUPABASE_ANON_KEY" \
+            -H "Authorization: Bearer $SUPABASE_ANON_KEY")" || status="000"
+
+          echo "HTTP status: $status"
+
+          if [ "$status" != "200" ]; then
+            echo "::error::Keep-alive failed with HTTP $status (401 = bad key, 400/404 = wrong table/column, 5xx/000 = paused or down)"
+            exit 1
+          fi
+
+          if ! jq -e 'type == "array"' "$body_file" > /dev/null 2>&1; then
+            echo "::error::HTTP 200 but the response body is not a JSON array"
+            exit 1
+          fi
+
+          echo "OK: real SELECT on teams succeeded"
