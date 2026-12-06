@@ -53,6 +53,7 @@ import { CellClipboardOverlay } from './CellClipboardOverlay'
 import { buildCueLayout, formatCueNumber } from './cueTree'
 import { CF, totalRowWidth, PRIVATE_NOTES_ID } from './layout'
 import { parseDropdownCellValues } from '@/lib/dropdownValues'
+import { DEFAULT_SCRIPT_TEXT_SIZE, SCRIPT_FONT_SIZE_VAR, isScriptTextSize, scriptTextSizePx, type ScriptTextSize } from '@/lib/scriptTextSize'
 import { useLiveShow } from './useLiveShow'
 import { useBroadcastLive, useLeaderState, useLiveSubscription, usePresence, colorForIdentity } from './liveSync'
 import {
@@ -274,6 +275,13 @@ export function RundownEditor({
     return () => document.removeEventListener('keydown', onKey)
   }, [])
 
+  // Script text size — per-user display preference (localStorage, per rundown).
+  const [scriptTextSize, setScriptTextSize] = useState<ScriptTextSize>(DEFAULT_SCRIPT_TEXT_SIZE)
+  const handleSaveScriptTextSize = useCallback((size: ScriptTextSize) => {
+    setScriptTextSize(size)
+    try { window.localStorage.setItem(lsKey(rundown.id, 'scriptTextSize'), size) } catch {}
+  }, [rundown.id])
+
   // Hydrate per-user view state from localStorage after mount.
   useEffect(() => {
     setHiddenCols(loadSet(rundown.id, 'hiddenCols'))
@@ -294,6 +302,8 @@ export function RundownEditor({
       const n = parseInt(ti, 10)
       if (!isNaN(n)) setTitleIndex(n)
     }
+    const sts = window.localStorage.getItem(lsKey(rundown.id, 'scriptTextSize'))
+    if (isScriptTextSize(sts)) setScriptTextSize(sts)
     setHydrated(true)
   }, [rundown.id])
 
@@ -1791,7 +1801,11 @@ export function RundownEditor({
     <RundownDataProvider
       value={{ rundownId: rundown.id, mentions, variables, setMentions, setVariables, rundownSettings, onSaveSettings: handleSaveSettings, saveStatus, trackSave, actions, collab }}
     >
-      <div className="flex flex-col h-full bg-[#09090d] overflow-hidden">
+      <div
+        className="flex flex-col h-full bg-[#09090d] overflow-hidden"
+        // Every script block reads its font size from this custom property.
+        style={{ [SCRIPT_FONT_SIZE_VAR]: `${scriptTextSizePx(scriptTextSize)}px` } as React.CSSProperties}
+      >
         <RundownHeader
           rundown={rundown}
           columns={columns}
@@ -2137,6 +2151,8 @@ export function RundownEditor({
           open={settingsOpen}
           onOpenChange={setSettingsOpen}
           initialTab={settingsTab}
+          scriptTextSize={scriptTextSize}
+          onSaveScriptTextSize={handleSaveScriptTextSize}
         />
 
         {!collab && (

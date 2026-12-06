@@ -125,7 +125,7 @@ function CollapsedScript({
       className="bg-[#111116] border border-[#1d1d24] cursor-text hover:border-[#2a2a33] transition-colors"
     >
       <ScriptHeader words={wordCount(block.content)} expanded={false} onToggle={onExpand} onDelete={onDelete} />
-      <div className="px-3 pb-2.5 text-[12px]" style={{ color: 'rgba(238,240,243,0.55)' }}>
+      <div className="px-3 pb-2.5 text-[length:var(--script-font-size,13px)]" style={{ color: 'rgba(238,240,243,0.55)' }}>
         {preview.first ? (
           <>
             <p className="truncate">{preview.first}</p>
@@ -177,7 +177,7 @@ function ExpandedScript({
       ) : (
         <button
           onClick={() => setEditing(true)}
-          className="block w-full text-left px-3 pb-2.5 text-[12px] leading-[1.6] break-words [overflow-wrap:anywhere]"
+          className="block w-full text-left px-3 pb-2.5 text-[length:var(--script-font-size,13px)] leading-[1.6] break-words [overflow-wrap:anywhere]"
           style={{ color: isEmpty ? '#5a5c66' : 'rgba(238,240,243,0.6)' }}
         >
           {isEmpty ? (
@@ -223,7 +223,7 @@ function ScriptTipTap({
     autofocus: 'end',
     editorProps: {
       attributes: {
-        class: 'tiptap-cell focus:outline-none w-full text-[12px] leading-[1.6] text-[#eef0f3] break-words [overflow-wrap:anywhere]',
+        class: 'tiptap-cell focus:outline-none w-full text-[length:var(--script-font-size,13px)] leading-[1.6] text-[#eef0f3] break-words [overflow-wrap:anywhere]',
       },
       // Scripts must always render in the app's own readable colour — strip any
       // text/background colour a paste source (Word, Docs, web pages) brings along.
