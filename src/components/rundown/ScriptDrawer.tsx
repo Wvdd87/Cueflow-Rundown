@@ -9,6 +9,7 @@ import Highlight from '@tiptap/extension-highlight'
 import { HeadingSize } from './HeadingSize'
 import { BubbleTipTapToolbar } from './RichTextCell'
 import { wordCount, scriptCollapsedPreview, type ScriptBlock } from '@/lib/scripts'
+import { stripPastedColor } from '@/lib/pasteSanitize'
 
 const LABEL = 'font-cond text-[9px] font-bold uppercase tracking-[0.16em] text-[#5a5c66]'
 
@@ -34,9 +35,15 @@ export function ScriptDrawer({
   onDelete,
   onToggleCollapsed,
 }: ScriptDrawerProps) {
+  // Block expanded by a click on its collapsed body — mounts straight into edit
+  // mode with the caret at the end, like any other text field.
+  const [expandFocusId, setExpandFocusId] = useState<string | null>(null)
   if (scripts.length === 0) return null
   return (
     <div
+      // Marks this subtree as the 'script' keyboard context: grid shortcuts
+      // (Space/Enter/arrows/⌘V) are suspended while focus is in here.
+      data-focus-context="script"
       className="flex flex-col gap-1.5"
       style={{ width, boxSizing: 'border-box', paddingLeft: indent, paddingRight: 14, marginTop: -2, marginBottom: 6 }}
     >
@@ -45,14 +52,14 @@ export function ScriptDrawer({
           <CollapsedScript
             key={block.id}
             block={block}
-            onExpand={() => onToggleCollapsed(block.id)}
+            onExpand={() => { setExpandFocusId(block.id); onToggleCollapsed(block.id) }}
             onDelete={() => onDelete(block.id)}
           />
         ) : (
           <ExpandedScript
             key={block.id}
             block={block}
-            autoFocus={block.id === focusScriptId}
+            autoFocus={block.id === focusScriptId || block.id === expandFocusId}
             onSave={(content) => onChange(scripts.map((s) => (s.id === block.id ? { ...s, content } : s)))}
             onCollapse={() => onToggleCollapsed(block.id)}
             onDelete={() => onDelete(block.id)}
@@ -83,10 +90,10 @@ function ScriptHeader({
         <span className="font-mono text-[10px] text-[#454750]">
           {words} word{words === 1 ? '' : 's'}
         </span>
-        <button onClick={onToggle} title={expanded ? 'Collapse script' : 'Expand script'} className="text-[#7c7e8a] hover:text-[#eef0f3] transition-colors">
+        <button onClick={(e) => { e.stopPropagation(); onToggle() }} title={expanded ? 'Collapse script' : 'Expand script'} className="text-[#7c7e8a] hover:text-[#eef0f3] transition-colors">
           {expanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
         </button>
-        <button onClick={onDelete} title="Delete script" className="text-[#7c7e8a] hover:text-[#ff5a73] transition-colors">
+        <button onClick={(e) => { e.stopPropagation(); onDelete() }} title="Delete script" className="text-[#7c7e8a] hover:text-[#ff5a73] transition-colors">
           <Trash2 className="w-3.5 h-3.5" />
         </button>
       </div>
@@ -104,8 +111,19 @@ function CollapsedScript({
   onDelete: () => void
 }) {
   const preview = scriptCollapsedPreview(block.content)
+  // The whole collapsed block is a click target: expand + focus the editor.
   return (
-    <div className="bg-[#111116] border border-[#1d1d24]">
+    <div
+      role="button"
+      tabIndex={0}
+      title="Expand script"
+      data-testid="script-collapsed"
+      onClick={onExpand}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onExpand() }
+      }}
+      className="bg-[#111116] border border-[#1d1d24] cursor-text hover:border-[#2a2a33] transition-colors"
+    >
       <ScriptHeader words={wordCount(block.content)} expanded={false} onToggle={onExpand} onDelete={onDelete} />
       <div className="px-3 pb-2.5 text-[12px]" style={{ color: 'rgba(238,240,243,0.55)' }}>
         {preview.first ? (
@@ -171,19 +189,6 @@ function ExpandedScript({
       )}
     </div>
   )
-}
-
-/** Strip inline colour/background/font formatting from pasted HTML so scripts
- *  always stay in the app's own readable colour, regardless of paste source. */
-function stripPastedColor(html: string): string {
-  return html
-    .replace(/<mark[^>]*>/gi, '')
-    .replace(/<\/mark>/gi, '')
-    .replace(/<font[^>]*>/gi, '')
-    .replace(/<\/font>/gi, '')
-    .replace(/\sstyle="[^"]*"/gi, '')
-    .replace(/\sstyle='[^']*'/gi, '')
-    .replace(/\scolor="[^"]*"/gi, '')
 }
 
 /** Mounted only while a script block is being edited. */

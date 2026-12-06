@@ -49,6 +49,7 @@ import { useSaveStatus } from './useSaveStatus'
 import { useGridNavigation } from './useGridNavigation'
 import { useFieldSuggestions } from './useFieldSuggestions'
 import { KeyboardShortcutsDialog } from './KeyboardShortcutsDialog'
+import { CellClipboardOverlay } from './CellClipboardOverlay'
 import { buildCueLayout, formatCueNumber } from './cueTree'
 import { CF, totalRowWidth, PRIVATE_NOTES_ID } from './layout'
 import { parseDropdownCellValues } from '@/lib/dropdownValues'
@@ -95,6 +96,12 @@ interface RundownEditorProps {
    *  fully available, matching the admin editor. */
   collab?: CollabContext | null
 }
+
+// Internal cell clipboard (Copy cells / Paste cells buttons). Raw stored values
+// are kept so formatting survives a paste between compatible columns.
+type ClipKind = 'title' | 'note' | 'richtext' | 'dropdown' | 'timing'
+interface ClipEntry { kind: ClipKind; raw: string; plain: string }
+interface CellClipboard { cells: { cueId: string; colId: string }[]; grid: (ClipEntry | null)[][] }
 
 // Per-user view state persisted in localStorage (not shared)
 function lsKey(rundownId: string, what: string) {
@@ -565,6 +572,7 @@ export function RundownEditor({
   // ── "Jump to current cue" pill: appears when the operator scrolls the live
   // cue out of view (to check something elsewhere in the rundown). ───────────
   const cueScrollRef = useRef<HTMLDivElement>(null)
+  const gridContentRef = useRef<HTMLDivElement>(null)
   const [showJumpToCurrent, setShowJumpToCurrent] = useState(false)
 
   const scrollActiveCueToTop = useCallback(() => {
@@ -1341,56 +1349,87 @@ export function RundownEditor({
     return col?.col_type === 'dropdown' ? parseDropdownCellValues(raw).join(', ') : stripHtml(raw)
   }, [columns])
 
-  // Copy (#71.7): write the selection to the system clipboard as TSV so it also
-  // pastes into external tools (Excel / Sheets).
+  // Cell copy/paste (#71.7) — an explicit, mouse-driven internal clipboard
+  // (the "Copy cells" / "Paste cells" buttons in CellClipboardOverlay). ⌘C/⌘V
+  // are no longer grid shortcuts: they were too easily confused with copying
+  // text. The clipboard keeps the raw stored values so formatting survives a
+  // paste between compatible columns.
+  const [cellClipboard, setCellClipboard] = useState<CellClipboard | null>(null)
+
+  const clipEntry = useCallback((cueId: string, colId: string): ClipEntry | null => {
+    const cue = cuesRef.current.find((c) => c.id === cueId)
+    if (!cue) return null
+    const plain = cellPlain(cueId, colId)
+    if (colId === 'start' || colId === 'dur') return { kind: 'timing', raw: plain, plain }
+    if (colId === 'title') return { kind: 'title', raw: cue.title ?? '', plain }
+    if (colId === PRIVATE_NOTES_ID) return { kind: 'note', raw: privateNotesRef.current[cueId] ?? '', plain }
+    const col = columns.find((c) => c.id === colId)
+    if (!col) return null
+    return { kind: col.col_type === 'dropdown' ? 'dropdown' : 'richtext', raw: cellsRef.current[`${cueId}:${colId}`] ?? '', plain }
+  }, [columns, cellPlain])
+
   const handleCopyCells = useCallback((cells: { cueId: string; colId: string }[]) => {
     if (cells.length === 0) return
-    const rowIds = [...new Set(cells.map((c) => c.cueId))].sort((a, b) => renderableIds.indexOf(a) - renderableIds.indexOf(b))
+    const isHeading = (id: string) => cuesRef.current.find((c) => c.id === id)?.cue_type === 'heading'
+    let rowIds = [...new Set(cells.map((c) => c.cueId))].sort((a, b) => renderableIds.indexOf(a) - renderableIds.indexOf(b))
+    // Paste only ever fills leaf cue rows, so heading rows inside a copied
+    // block would shift everything below them — leave them out.
+    const leafRows = rowIds.filter((id) => !isHeading(id))
+    if (leafRows.length > 0) rowIds = leafRows
     const colIds = columnAxis.filter((c) => cells.some((x) => x.colId === c))
     const byKey = new Set(cells.map((c) => `${c.cueId}:${c.colId}`))
-    const tsv = rowIds
-      .map((rid) => colIds.map((cid) => (byKey.has(`${rid}:${cid}`) ? cellPlain(rid, cid).replace(/\t|\n/g, ' ') : '')).join('\t'))
-      .join('\n')
+    const grid = rowIds.map((rid) => colIds.map((cid) => (byKey.has(`${rid}:${cid}`) ? clipEntry(rid, cid) : null)))
+    const kept = cells.filter((c) => rowIds.includes(c.cueId))
+    setCellClipboard({ cells: kept, grid })
+    // Best-effort TSV on the system clipboard too, for pasting into Excel/Sheets.
+    const tsv = grid.map((row) => row.map((e) => (e?.plain ?? '').replace(/\t|\n/g, ' ')).join('\t')).join('\n')
     navigator.clipboard?.writeText(tsv).catch(() => {})
-    toast.success(`Copied ${cells.length} cell${cells.length > 1 ? 's' : ''}`)
-  }, [renderableIds, columnAxis, cellPlain])
+    toast.success(`Copied ${kept.length} cell${kept.length > 1 ? 's' : ''} — pick a cell and click “Paste cells”`)
+  }, [renderableIds, columnAxis, clipEntry])
 
-  // Paste (#71.7): fill a TSV block right/down from the target cell. Timing
-  // columns and heading rows are skipped; overflow past the last column/row is
-  // clipped. One undoable history entry.
-  const handlePasteCells = useCallback(async (target: { cueId: string; colId: string }) => {
-    let text = ''
-    try { text = await navigator.clipboard.readText() } catch { return }
-    if (!text) return
-    const rows = text.replace(/\r/g, '').split('\n')
-    while (rows.length > 1 && rows[rows.length - 1] === '') rows.pop()
-    const grid = rows.map((r) => r.split('\t'))
+  const handleCancelCopy = useCallback(() => setCellClipboard(null), [])
+
+  // Paste: fill the copied block right/down from the target cell (top-left
+  // anchor). Timing columns and heading rows are skipped; cells outside the
+  // copied selection are left untouched; overflow past the last column/row is
+  // clipped; collab-locked columns are skipped. One undoable history entry.
+  const handlePasteCells = useCallback(async (
+    target: { cueId: string; colId: string },
+    clip: CellClipboard | null = cellClipboard
+  ) => {
+    if (!clip) return
     const startCol = columnAxis.indexOf(target.colId)
     if (startCol < 0) return
 
     const escHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     const toHtml = (s: string) => (s.trim() ? `<p>${escHtml(s)}</p>` : '')
+    const asHtml = (e: ClipEntry) => (e.kind === 'title' || e.kind === 'note' || e.kind === 'richtext' ? e.raw : toHtml(e.plain))
     const before: { kind: 'title' | 'note' | 'cell'; cueId: string; colId?: string; val: string }[] = []
     const writes: Promise<unknown>[] = []
     let filled = 0
 
-    const writeCell = (cueId: string, colId: string, plain: string) => {
+    const writeCell = (cueId: string, colId: string, entry: ClipEntry) => {
       if (colId === 'start' || colId === 'dur') return
       if (colId === 'title') {
         const cue = cuesRef.current.find((c) => c.id === cueId)!
+        const html = asHtml(entry)
         before.push({ kind: 'title', cueId, val: cue.title ?? '' })
-        handleUpdateCue(cueId, { title: toHtml(plain) })
-        writes.push(trackSave(actions.updateCue(cueId, { title: toHtml(plain) })))
+        handleUpdateCue(cueId, { title: html })
+        writes.push(trackSave(actions.updateCue(cueId, { title: html })))
       } else if (colId === PRIVATE_NOTES_ID) {
+        const html = asHtml(entry)
         before.push({ kind: 'note', cueId, val: privateNotesRef.current[cueId] ?? '' })
-        handlePrivateNoteChange(cueId, toHtml(plain))
-        actions.upsertPrivateNote(cueId, toHtml(plain))
+        handlePrivateNoteChange(cueId, html)
+        actions.upsertPrivateNote(cueId, html)
       } else {
         const col = columns.find((c) => c.id === colId)
         if (!col) return
+        if (collab && !collab.editableColumns.includes(colId)) return
         const stored = col.col_type === 'dropdown'
-          ? JSON.stringify(plain.split(',').map((s) => s.trim()).filter(Boolean))
-          : toHtml(plain)
+          ? (entry.kind === 'dropdown'
+              ? entry.raw
+              : JSON.stringify(entry.plain.split(',').map((x) => x.trim()).filter(Boolean)))
+          : asHtml(entry)
         before.push({ kind: 'cell', cueId, colId, val: cellsRef.current[`${cueId}:${colId}`] ?? '' })
         handleCellChange(cueId, colId, stored)
         writes.push(trackSave(actions.upsertCell(cueId, colId, stored)))
@@ -1400,7 +1439,7 @@ export function RundownEditor({
 
     let rowIdx = renderableIds.indexOf(target.cueId)
     if (rowIdx < 0) return
-    for (const gridRow of grid) {
+    for (const gridRow of clip.grid) {
       // advance to the next existing leaf row (skip heading rows)
       let cue: Cue | undefined
       while (rowIdx < renderableIds.length) {
@@ -1412,12 +1451,13 @@ export function RundownEditor({
       for (let gc = 0; gc < gridRow.length; gc++) {
         const colIdx = startCol + gc
         if (colIdx >= columnAxis.length) break // clip past the last column
-        writeCell(cue.id, columnAxis[colIdx], gridRow[gc])
+        const entry = gridRow[gc]
+        if (entry) writeCell(cue.id, columnAxis[colIdx], entry)
       }
       rowIdx++
     }
 
-    if (filled === 0) return
+    if (filled === 0) { toast.info('Nothing to paste here'); return }
     await Promise.all(writes)
     const restore = async () => {
       for (const b of before) {
@@ -1426,9 +1466,9 @@ export function RundownEditor({
         else { handleCellChange(b.cueId, b.colId!, b.val); await actions.upsertCell(b.cueId, b.colId!, b.val) }
       }
     }
-    history.push({ label: `Paste ${filled} cells`, undo: restore, redo: async () => { await handlePasteCells(target) } })
+    history.push({ label: `Paste ${filled} cells`, undo: restore, redo: async () => { await handlePasteCells(target, clip) } })
     undoToast(`Pasted ${filled} cell${filled > 1 ? 's' : ''}`)
-  }, [renderableIds, columnAxis, columns, actions, trackSave, history, undoToast, handleUpdateCue, handleCellChange, handlePrivateNoteChange])
+  }, [cellClipboard, collab, renderableIds, columnAxis, columns, actions, trackSave, history, undoToast, handleUpdateCue, handleCellChange, handlePrivateNoteChange])
 
   // Field-value autocomplete + smart title suggestions (#71.1 / #71.6).
   const { getSuggestions: getFieldSuggestions } = useFieldSuggestions({
@@ -1449,8 +1489,12 @@ export function RundownEditor({
     onAddCueBelow: (id) => handleAddCueAt(id, 'below'),
     onAddCueAtEnd: handleAddCue,
     onRepeatLastValue: handleRepeatLastValue,
-    onCopyCells: handleCopyCells,
-    onPasteCells: handlePasteCells,
+    // Esc first drops a pending cell copy, then (next press) clears focus.
+    onEscape: () => {
+      if (!cellClipboard) return false
+      setCellClipboard(null)
+      return true
+    },
   })
 
   // Imperatively highlight the rectangular cell selection (avoids threading the
@@ -1874,7 +1918,18 @@ export function RundownEditor({
               if (e.target === e.currentTarget) setSelectedIds(new Set())
             }}
           >
-          <div style={{ minWidth: 'max-content' }}>
+          <div ref={gridContentRef} style={{ minWidth: 'max-content', position: 'relative' }}>
+          <CellClipboardOverlay
+            containerRef={gridContentRef}
+            scrollRef={cueScrollRef}
+            headerH={CF.headerH}
+            focusedCell={gridNav.focusedCell}
+            selectedCells={gridNav.selectedCells}
+            copiedCells={cellClipboard?.cells ?? null}
+            onCopy={() => handleCopyCells(gridNav.selectedCells)}
+            onPaste={(target) => { void handlePasteCells(target) }}
+            onCancel={handleCancelCopy}
+          />
           <div
             className="sticky top-0 z-30 bg-[#0b0b10] border-b border-[#22222a]"
             style={{ height: CF.headerH }}

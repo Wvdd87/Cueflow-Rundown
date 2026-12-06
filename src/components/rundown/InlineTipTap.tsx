@@ -3,6 +3,7 @@
 import { useEffect, useRef, useCallback, useState } from 'react'
 import { useEditor, EditorContent } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
+import { stripPastedColor } from '@/lib/pasteSanitize'
 import { TextStyle, Color } from '@tiptap/extension-text-style'
 import Highlight from '@tiptap/extension-highlight'
 import { HeadingSize } from './HeadingSize'
@@ -79,6 +80,7 @@ export function InlineTipTap({
       attributes: {
         class: editorClassName ?? 'tiptap-cell focus:outline-none w-full',
       },
+      transformPastedHTML: stripPastedColor,
       handleKeyDown(_view, event) {
         const sugg = suggestionsRef.current
         if (sugg.length > 0) {

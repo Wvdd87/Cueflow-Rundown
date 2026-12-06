@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { useEditor, EditorContent, type Editor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
+import { stripPastedColor } from '@/lib/pasteSanitize'
 import Heading from '@tiptap/extension-heading'
 import { TextStyle, Color } from '@tiptap/extension-text-style'
 import { HeadingSize } from './HeadingSize'
@@ -326,7 +327,8 @@ function CellTipTap({
   const editor = useEditor({
     immediatelyRender: false,
     extensions: [
-      StarterKit.configure({ heading: false }),
+      // Blockquote off: not a supported format, and its `> ` input rule swallowed the typed characters.
+      StarterKit.configure({ heading: false, blockquote: false }),
       Heading.configure({ levels: [1, 2, 3] }),
       HeadingSize,
       TextStyle,
@@ -361,6 +363,7 @@ function CellTipTap({
         class:
           'tiptap-cell prose-invert focus:outline-none min-h-[28px] mx-2 py-1 text-sm text-[#eef0f3] border-b border-[#f0a838]',
       },
+      transformPastedHTML: stripPastedColor,
       // Plain Enter is reserved for grid navigation (confirm + move down a row);
       // Shift+Enter still inserts a line break via the default HardBreak binding.
       handleKeyDown(_view, event) {

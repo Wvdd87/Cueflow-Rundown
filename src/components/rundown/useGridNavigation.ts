@@ -9,6 +9,32 @@ export interface FocusedCell {
   colId: string
 }
 
+/** Which keyboard handler set owns the keyboard right now.
+ *  - 'grid'   — focus mode or editing a grid cell: grid shortcuts are active.
+ *  - 'script' — inside a script/talent-text block (data-focus-context="script").
+ *  - 'notes'  — inside a free-standing notes area (data-focus-context="notes").
+ *  - 'none'   — anything else (rename boxes, search, toolbars, nothing focused). */
+export type FocusedContext = 'grid' | 'script' | 'notes' | 'none'
+
+const CELL_WRAPPER = '[data-row-id][data-col-id]'
+
+function isEditableEl(el: Element | null): el is HTMLElement {
+  if (!(el instanceof HTMLElement)) return false
+  return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable
+}
+
+/** Resolves the keyboard context from the element that holds native focus.
+ *  Explicit data-focus-context markers win; otherwise an editable element is
+ *  'grid' only when it lives inside a grid cell wrapper. A non-editable active
+ *  element (body, a cell div) falls back to 'grid' when a cell is focused. */
+export function resolveFocusedContext(active: Element | null, hasFocusedCell: boolean): FocusedContext {
+  const marked = active?.closest?.('[data-focus-context]')?.getAttribute('data-focus-context')
+  if (marked === 'script' || marked === 'notes') return marked
+  if (isEditableEl(active)) return active.closest(CELL_WRAPPER) ? 'grid' : 'none'
+  if (hasFocusedCell) return 'grid'
+  return active?.closest?.('[data-cue-scroll]') ? 'grid' : 'none'
+}
+
 interface UseGridNavigationArgs {
   cues: Cue[]
   visibleColumns: Column[]
@@ -24,10 +50,9 @@ interface UseGridNavigationArgs {
   onAddCueAtEnd: () => void
   /** Ctrl/Cmd+D in focus mode: repeat the same column's value from the row above. */
   onRepeatLastValue?: (target: FocusedCell) => void
-  /** Ctrl/Cmd+C in focus mode: copy the current rectangular cell selection. */
-  onCopyCells?: (cells: FocusedCell[]) => void
-  /** Ctrl/Cmd+V in focus mode: paste into the block anchored at the focused cell. */
-  onPasteCells?: (target: FocusedCell) => void
+  /** Escape in focus mode: return true if it was consumed (e.g. cancelled a
+   *  pending cell copy) so focus isn't also cleared. */
+  onEscape?: () => boolean
 }
 
 const cellSelector = (cueId: string, colId: string) =>
@@ -47,8 +72,7 @@ export function useGridNavigation({
   onAddCueBelow,
   onAddCueAtEnd,
   onRepeatLastValue,
-  onCopyCells,
-  onPasteCells,
+  onEscape,
 }: UseGridNavigationArgs) {
   const [focusedCell, setFocusedCell] = useState<FocusedCell | null>(null)
   // Anchor of a rectangular cell selection (null = just the focused cell).
@@ -102,9 +126,6 @@ export function useGridNavigation({
     }
     return out
   }, [focusedCell, selectionAnchor, renderableIds, columnAxis, getRowColumns])
-
-  const selectedCellsRef = useRef(selectedCells)
-  selectedCellsRef.current = selectedCells
 
   // Extend the rectangular selection by one cell (Shift+Arrow); anchors on the
   // current focused cell the first time, then moves the head without wrapping.
@@ -223,19 +244,76 @@ export function useGridNavigation({
     return !!wrapper && wrapper.contains(active)
   }, [focusedCell])
 
+  // Keep focusedCell in step with native focus. Grid cells and other fields
+  // (scripts, notes, rename boxes, search…) used to fight over the keyboard:
+  // focusedCell stayed set after the caret moved into a script, so Space/Enter
+  // and ⌘V landed on the stale cell. Now:
+  //  - focus entering a non-grid field clears focusedCell (suspends the grid);
+  //  - focus entering a grid cell's editor re-targets focusedCell to that cell.
+  useEffect(() => {
+    function onFocusIn(e: FocusEvent) {
+      const target = e.target as HTMLElement | null
+      if (!target) return
+      // Floating editor chrome (bubble toolbar, colour picker, mention popup,
+      // portalled menus) belongs to whichever cell is being edited.
+      if (target.closest('[data-bubble-toolbar], .tippy-box, [data-radix-popper-content-wrapper], [data-slot="dialog-content"]')) return
+      const ctx = resolveFocusedContext(target, false)
+      if (ctx === 'script' || ctx === 'notes' || (ctx === 'none' && isEditableEl(target))) {
+        setSelectionAnchor(null)
+        setFocusedCell(null)
+        return
+      }
+      if (ctx === 'grid' && isEditableEl(target)) {
+        const wrapper = target.closest(CELL_WRAPPER)
+        const cueId = wrapper?.getAttribute('data-row-id')
+        const colId = wrapper?.getAttribute('data-col-id')
+        if (!cueId || !colId) return
+        setFocusedCell((cur) => (cur && cur.cueId === cueId && cur.colId === colId ? cur : { cueId, colId }))
+      }
+    }
+    document.addEventListener('focusin', onFocusIn)
+    return () => document.removeEventListener('focusin', onFocusIn)
+  }, [])
+
+  // Clicking anywhere that isn't a cell (grid background, empty space, page
+  // chrome) deselects all cells. Clicks on UI that acts on the selection —
+  // the Copy/Paste cells pills, the editor's bubble toolbar, popovers, menus,
+  // dialogs — are left alone, as is dragging the scroll container's scrollbar.
+  // A pending cell copy survives; only the selection is cleared.
+  useEffect(() => {
+    if (!focusedCell) return
+    function onPointerDown(e: PointerEvent) {
+      const target = e.target as HTMLElement | null
+      if (!target?.closest) return
+      if (target.closest(CELL_WRAPPER)) return
+      if (target.closest(
+        '[data-cell-clipboard], [data-bubble-toolbar], .tippy-box, [data-radix-popper-content-wrapper], ' +
+        '[data-slot="dialog-content"], [data-slot="dropdown-menu-content"]'
+      )) return
+      if (target.hasAttribute('data-cue-scroll')) {
+        const r = target.getBoundingClientRect()
+        if (e.clientX - r.left >= target.clientWidth || e.clientY - r.top >= target.clientHeight) return
+      }
+      setSelectionAnchor(null)
+      setFocusedCell(null)
+    }
+    document.addEventListener('pointerdown', onPointerDown, true)
+    return () => document.removeEventListener('pointerdown', onPointerDown, true)
+  }, [focusedCell])
+
   // Global keydown handler — bails out whenever a dialog/menu owns the keyboard,
-  // or the user isn't interacting with the cue grid at all.
+  // or native focus isn't in the grid context.
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (document.querySelector('[data-slot="dialog-content"]')) return
       if (document.querySelector('[data-slot="dropdown-menu-content"]')) return
 
-      const active = document.activeElement as HTMLElement | null
-      const withinGrid = !!active?.closest('[data-cue-scroll]')
-      if (!focusedCell && !withinGrid) return
-      // A text input elsewhere on the page (rename box, search, dialogs not yet
-      // portalled) should never be hijacked by grid shortcuts.
-      if (!focusedCell && active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) return
+      // Only the grid context gets grid shortcuts. Inside a script/notes field
+      // (or any other text field) Space, Enter, arrows and ⌘C/⌘V keep their
+      // native editing behaviour.
+      const active = document.activeElement
+      if (resolveFocusedContext(active, !!focusedCell) !== 'grid') return
+      if (!focusedCell && isEditableEl(active)) return
 
       const editing = isEditingFocusedCell()
 
@@ -250,18 +328,10 @@ export function useGridNavigation({
           onRepeatLastValue?.(focusedCell)
           return
         }
-        if ((e.key === 'c' || e.key === 'C') && (e.metaKey || e.ctrlKey) && focusedCell) {
-          // Don't hijack a real text selection the user is trying to copy.
-          if ((window.getSelection()?.toString() ?? '') !== '') return
-          e.preventDefault()
-          onCopyCells?.(selectedCellsRef.current)
-          return
-        }
-        if ((e.key === 'v' || e.key === 'V') && (e.metaKey || e.ctrlKey) && focusedCell) {
-          e.preventDefault()
-          onPasteCells?.(focusedCell)
-          return
-        }
+        // ⌘/Ctrl+C and ⌘/Ctrl+V are deliberately NOT grid shortcuts (they were
+        // too easily confused with copying text) — they fall through to the
+        // browser. Cell copy/paste is the explicit "Copy cells" / "Paste cells"
+        // buttons rendered next to the selection.
         // Shift+Arrow extends the rectangular selection.
         if (e.shiftKey && focusedCell && (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
           e.preventDefault()
@@ -288,6 +358,7 @@ export function useGridNavigation({
             if (!focusedCell) return
             e.preventDefault(); openFocusedCell(); return
           case 'Escape':
+            if (onEscape?.()) { e.preventDefault(); return }
             if (!focusedCell) return
             e.preventDefault(); clearFocus(); return
         }
@@ -324,8 +395,7 @@ export function useGridNavigation({
     onAddCueBelow,
     onAddCueAtEnd,
     onRepeatLastValue,
-    onCopyCells,
-    onPasteCells,
+    onEscape,
     extendSelection,
   ])
 

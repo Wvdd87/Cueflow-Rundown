@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { useEditor, EditorContent, type Editor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
+import { stripPastedColor } from '@/lib/pasteSanitize'
 import Heading from '@tiptap/extension-heading'
 import { TextStyle, Color } from '@tiptap/extension-text-style'
 import Highlight from '@tiptap/extension-highlight'
@@ -94,7 +95,8 @@ function NoteTipTap({
   const editor = useEditor({
     immediatelyRender: false,
     extensions: [
-      StarterKit.configure({ heading: false }),
+      // Blockquote off: not a supported format, and its `> ` input rule swallowed the typed characters.
+      StarterKit.configure({ heading: false, blockquote: false }),
       Heading.configure({ levels: [1, 2, 3] }),
       TextStyle,
       Color,
@@ -107,6 +109,7 @@ function NoteTipTap({
       attributes: {
         class: 'tiptap-cell prose-invert focus:outline-none min-h-[28px] px-0 py-1 text-[13px] text-[#eef0f3]',
       },
+      transformPastedHTML: stripPastedColor,
       // Plain Enter is reserved for grid navigation (confirm + move down a row);
       // Shift+Enter still inserts a line break via the default HardBreak binding.
       handleKeyDown(_view, event) {

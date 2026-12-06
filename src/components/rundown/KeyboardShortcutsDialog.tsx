@@ -15,11 +15,11 @@ const GROUPS: ShortcutGroup[] = [
     rows: [
       ['↑ ↓ ← →', 'Move focus between cells'],
       ['Enter / Space', 'Start editing the focused cell'],
-      ['Escape', 'Clear focus'],
+      ['Escape', 'Cancel copied cells, then clear focus'],
       ['⌘/Ctrl + Enter', 'Add a cue below the focused row'],
       ['⌘/Ctrl + D', 'Repeat the value from the cell above'],
       ['Shift + Arrows / Click', 'Extend the cell selection'],
-      ['⌘/Ctrl + C / V', 'Copy / paste the selected cells'],
+      ['Copy / Paste cells buttons', 'Copy the selection; paste at the focused cell'],
     ],
   },
   {
@@ -29,6 +29,14 @@ const GROUPS: ShortcutGroup[] = [
       ['Enter', 'Confirm the edit, move focus down a row'],
       ['Shift+Enter', 'Insert a new line in the focused field'],
       ['Escape', 'Confirm or cancel (field-dependent)'],
+    ],
+  },
+  {
+    title: 'Script fields',
+    rows: [
+      ['Enter', 'New line (grid shortcuts are paused here)'],
+      ['Space / ⌘V', 'Type and paste normally'],
+      ['Escape', 'Save and leave the script'],
     ],
   },
   {
