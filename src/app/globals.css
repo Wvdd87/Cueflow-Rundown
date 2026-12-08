@@ -285,6 +285,12 @@ select option {
 .tiptap-cell p + p {
   margin-top: 0.25rem;
 }
+/* A blank line (Enter on an empty line) is saved as <p></p>, which collapses to
+   zero height outside the editor — ProseMirror only gives it height while
+   editing (trailing <br>). Hold one line so the display matches the editor. */
+.tiptap-cell p:empty::before {
+  content: '\00a0';
+}
 .tiptap-cell ul {
   list-style: disc;
   padding-left: 1.1rem;

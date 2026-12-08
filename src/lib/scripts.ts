@@ -1,13 +1,25 @@
 import { stripHtml } from './utils'
 import type { ScriptBlock } from './supabase/types'
 
+/** Plain text of a script's HTML with every line/paragraph break kept as a
+ *  space — the shared stripHtml drops tags outright, which glued the last word
+ *  of one line to the first word of the next ("evening</p><p>and" →
+ *  "eveningand") and under-counted words / auto-duration. */
+function scriptPlainText(html: string): string {
+  if (!html) return ''
+  return stripHtml(html.replace(/<br\s*\/?>|<\/(p|div|li|h[1-6]|blockquote)>/gi, ' '))
+    .replace(/&nbsp;/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
 export type { ScriptBlock }
 
 const WORDS_PER_MINUTE = 150
 
 /** Word count of a rich-text (HTML) script block. */
 export function wordCount(html: string): number {
-  const text = stripHtml(html)
+  const text = scriptPlainText(html)
   if (!text) return 0
   return text.split(/\s+/).filter(Boolean).length
 }
@@ -40,7 +52,7 @@ export function newScriptBlock(): ScriptBlock {
  * script is short enough that the first line already covers it in full.
  */
 export function scriptCollapsedPreview(html: string, chunk = 15): { first: string; last: string | null } {
-  const text = stripHtml(html)
+  const text = scriptPlainText(html)
   if (!text) return { first: '', last: null }
   const words = text.split(/\s+/).filter(Boolean)
   if (words.length <= chunk) return { first: words.join(' '), last: null }
