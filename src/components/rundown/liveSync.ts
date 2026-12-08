@@ -197,8 +197,14 @@ export function usePresence(rundownId: string, me: PresenceUser | null): Presenc
     })
     channel.on('presence', { event: 'sync' }, () => {
       const state = channel.presenceState() as Record<string, PresenceUser[]>
-      const all = Object.values(state).flat()
-      setOthers(all.filter((u) => u.id !== me.id))
+      // One entry per connection: the same person with the rundown open in two
+      // tabs/browsers shows up twice under the same id. Collapse to one per id
+      // (otherwise duplicate React keys + an inflated "N active" count).
+      const byId = new Map<string, PresenceUser>()
+      for (const u of Object.values(state).flat()) {
+        if (u.id !== me.id && !byId.has(u.id)) byId.set(u.id, u)
+      }
+      setOthers([...byId.values()])
     })
     channel.subscribe((status) => {
       if (status === 'SUBSCRIBED') channel.track(me)
