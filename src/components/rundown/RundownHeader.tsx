@@ -57,6 +57,8 @@ interface RundownHeaderProps {
   rundown: Rundown
   columns: Column[]
   onPlayClick: () => void
+  /** True from the "Run show" click until live mode is on (spinner, disabled). */
+  showStarting?: boolean
   isLive: boolean
   canRunShow: boolean
   /** Set to another leader's label (e.g. a collaboration link) when they're
@@ -109,6 +111,7 @@ export function RundownHeader({
   rundown,
   columns,
   onPlayClick,
+  showStarting = false,
   isLive,
   canRunShow,
   showLeaderLabel,
@@ -342,10 +345,17 @@ export function RundownHeader({
       ) : (
         <button
           onClick={onPlayClick}
-          className="inline-flex items-center gap-2 h-9 px-5 font-cond text-[11px] font-bold uppercase tracking-[0.14em] bg-[#f0a838] text-[#06060a] border border-[#f0a838] hover:bg-[#ffba50] hover:border-[#ffba50] cursor-pointer transition-colors"
+          disabled={showStarting}
+          aria-busy={showStarting}
+          data-testid="run-show-btn"
+          className="inline-flex items-center gap-2 h-9 px-5 font-cond text-[11px] font-bold uppercase tracking-[0.14em] bg-[#f0a838] text-[#06060a] border border-[#f0a838] hover:bg-[#ffba50] hover:border-[#ffba50] cursor-pointer transition-colors disabled:cursor-wait disabled:hover:bg-[#f0a838] disabled:hover:border-[#f0a838]"
         >
-          <Play className="w-[11px] h-[11px] fill-[#06060a]" />
-          Run show
+          {showStarting ? (
+            <Loader2 className="w-[11px] h-[11px] animate-spin" aria-hidden />
+          ) : (
+            <Play className="w-[11px] h-[11px] fill-[#06060a]" />
+          )}
+          {showStarting ? 'Starting…' : 'Run show'}
         </button>
       ))}
 

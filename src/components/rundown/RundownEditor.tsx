@@ -104,6 +104,9 @@ type ClipKind = 'title' | 'note' | 'richtext' | 'dropdown' | 'timing'
 interface ClipEntry { kind: ClipKind; raw: string; plain: string }
 interface CellClipboard { cells: { cueId: string; colId: string }[]; grid: (ClipEntry | null)[][] }
 
+/** Give up on "Run show" if claiming show control takes longer than this. */
+const SHOW_START_TIMEOUT_MS = 15000
+
 // Per-user view state persisted in localStorage (not shared)
 function lsKey(rundownId: string, what: string) {
   return `rundown:${rundownId}:${what}`
@@ -535,12 +538,36 @@ export function RundownEditor({
 
   // Take control of the show (reclaiming leadership from whoever held it) and
   // start the transport — optionally from a specific cue rather than the top.
+  // "Run show" feedback: claiming show control is a server round trip, so the
+  // button flips to a spinner + "Starting…" (and ignores repeat clicks) from the
+  // click until live mode is on. Everything before the first await runs
+  // synchronously in the click handler, so the loading state lands on the very
+  // next paint. On failure/timeout the button is restored and the error shown.
+  const [showStarting, setShowStarting] = useState(false)
+  const showStartingRef = useRef(false)
   const startShow = useCallback(async (fromCueId?: string) => {
-    if (collab) await collabTakeControl(collab.token)
-    else await takeShowControl(rundown.id)
-    leader.refresh()
-    setSelectedIds(new Set())
-    live.start(fromCueId)
+    if (showStartingRef.current) return
+    showStartingRef.current = true
+    setShowStarting(true)
+    try {
+      const claim = collab ? collabTakeControl(collab.token) : takeShowControl(rundown.id)
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Timed out taking show control')), SHOW_START_TIMEOUT_MS)
+      })
+      const res = await Promise.race([claim, timeout]).finally(() => clearTimeout(timer))
+      if (res && 'error' in res && res.error) throw new Error(res.error)
+      leader.refresh()
+      setSelectedIds(new Set())
+      // Batched with the reset below, so the button goes straight from
+      // "Starting…" to "End show" with no flash of "Run show" in between.
+      live.start(fromCueId)
+    } catch (err) {
+      toast.error(`Couldn't start the show: ${err instanceof Error ? err.message : String(err)}`)
+    } finally {
+      showStartingRef.current = false
+      setShowStarting(false)
+    }
   }, [collab, rundown.id, leader, live])
 
   // When another operator is actively running the show, clicking "Run show"
@@ -1824,6 +1851,7 @@ export function RundownEditor({
             await startShow(startId)
           }}
           isLive={live.isLive}
+          showStarting={showStarting}
           canRunShow={canRunShow}
           showLeaderLabel={!isShowLeader ? leader.leaderLabel : null}
           collab={collab}
