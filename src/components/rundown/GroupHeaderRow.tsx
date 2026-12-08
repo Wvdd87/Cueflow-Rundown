@@ -187,27 +187,29 @@ export function GroupHeaderRow({
               </DropdownMenuItem>
             )}
             {(onAddAbove || onAddBelow) && <DropdownMenuSeparator className="bg-[#1d1d24]" />}
-            {!isGroup && (
-              <div className="px-3.5 py-2 border-b border-[#1d1d24]">
-                <p className="font-cond text-[9px] font-bold uppercase tracking-[0.16em] text-[#888b96] mb-2">Background</p>
-                <div className="flex gap-1 flex-wrap">
-                  {CUE_COLORS.map((color, i) => (
-                    <button
-                      key={i}
-                      onClick={() => setColor(color)}
-                      className="w-[22px] h-[22px] flex items-center justify-center transition-transform"
-                      style={{
-                        background: color ?? 'transparent',
-                        border: `1.5px solid ${heading.background_color === color ? '#eef0f3' : '#3a3a48'}`,
-                        transform: heading.background_color === color ? 'scale(1.12)' : 'none',
-                      }}
-                    >
-                      {!color && <span className="text-[#9ba0ab] text-[10px]">✕</span>}
-                    </button>
-                  ))}
-                </div>
+            {/* Colour — groups and standalone headings, same palette as cues.
+                A group's colour also tints its cues' left accent + number. */}
+            <div className="px-3.5 py-2 border-b border-[#1d1d24]" data-testid="heading-color-picker">
+              <p className="font-cond text-[9px] font-bold uppercase tracking-[0.16em] text-[#888b96] mb-2">Background</p>
+              <div className="flex gap-1 flex-wrap">
+                {CUE_COLORS.map((color, i) => (
+                  <button
+                    key={i}
+                    data-testid={`heading-color-${i}`}
+                    title={color ? `Colour ${color}` : 'No colour'}
+                    onClick={() => setColor(color)}
+                    className="w-[22px] h-[22px] flex items-center justify-center transition-transform"
+                    style={{
+                      background: color ?? 'transparent',
+                      border: `1.5px solid ${heading.background_color === color ? '#eef0f3' : '#3a3a48'}`,
+                      transform: heading.background_color === color ? 'scale(1.12)' : 'none',
+                    }}
+                  >
+                    {!color && <span className="text-[#9ba0ab] text-[10px]">✕</span>}
+                  </button>
+                ))}
               </div>
-            )}
+            </div>
             {isGroup ? (
               onUngroup && (
                 <DropdownMenuItem onClick={() => onUngroup(heading.id)} className={MI}>
@@ -244,7 +246,7 @@ export function GroupHeaderRow({
               onClick={(e) => { e.stopPropagation(); onSelect(heading.id, { shift: e.shiftKey, meta: e.metaKey || e.ctrlKey }) }}
               title="Click to select group"
               className="font-mono text-sm font-bold cursor-pointer px-[9px] py-0.5"
-              style={{ color: selected ? '#06060a' : '#9ba0ab', background: selected ? '#f0a838' : 'transparent' }}
+              style={{ color: selected ? '#06060a' : (effectiveBg ? ct.mid : '#9ba0ab'), background: selected ? '#f0a838' : 'transparent' }}
             >
               {number}
             </span>
@@ -291,12 +293,15 @@ export function GroupHeaderRow({
             </button>
           )}
           {isGroup && (
-            <div className="flex items-center gap-2.5 mt-0.5 font-mono text-[11px] text-[#888b96]">
+            <div
+              className="flex items-center gap-2.5 mt-0.5 font-mono text-[11px]"
+              style={{ color: effectiveBg ? ct.mid : '#888b96' }}
+            >
               <span>{formatLong(aggregate.durationMs)}</span>
-              <span className="text-[#5a5c66]">
+              <span style={{ color: effectiveBg ? ct.mid : '#5a5c66', opacity: effectiveBg ? 0.8 : 1 }}>
                 {formatMsToTimeDisplay(aggregate.startMs, timeFormat)} → {formatMsToTimeDisplay(aggregate.endMs, timeFormat)}
               </span>
-              <span className="text-[#5a5c66]">· {aggregate.count} cue{aggregate.count === 1 ? '' : 's'}</span>
+              <span style={{ color: effectiveBg ? ct.mid : '#5a5c66', opacity: effectiveBg ? 0.8 : 1 }}>· {aggregate.count} cue{aggregate.count === 1 ? '' : 's'}</span>
             </div>
           )}
         </div>
@@ -308,6 +313,7 @@ export function GroupHeaderRow({
             onClick={onToggleCollapse}
             title={collapsed ? 'Expand group' : 'Collapse group'}
             className="shrink-0 text-[#9ba0ab] hover:text-[#eef0f3] transition-colors"
+            style={effectiveBg ? { color: ct.mid } : undefined}
           >
             {collapsed ? <ChevronRight className="w-[18px] h-[18px]" /> : <ChevronDown className="w-[18px] h-[18px]" />}
           </button>
