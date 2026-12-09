@@ -50,13 +50,14 @@ export async function createShare(
 
 export async function updateShare(
   id: string,
-  updates: { label?: string | null; visibleColumns?: string[] | null }
+  updates: { label?: string | null; visibleColumns?: string[] | null; showScripts?: boolean }
 ) {
   const supabase = await requireAuth()
   const patch: Record<string, unknown> = {}
   if (updates.label !== undefined) patch.label = updates.label?.trim() || null
   if (updates.visibleColumns !== undefined)
     patch.visible_columns = updates.visibleColumns
+  if (updates.showScripts !== undefined) patch.show_scripts = updates.showScripts
   const { error } = await supabase
     .from('rundown_shares')
     .update(patch as never)

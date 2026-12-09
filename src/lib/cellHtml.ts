@@ -57,6 +57,8 @@ export interface RichLine {
   indent: number
   /** Heading level 1–3 when the line came from <h1>–<h3>. */
   heading?: number
+  /** Dropdown values rendered as tag chips (PDF), each with its option colour. */
+  chips?: { text: string; color?: string }[]
 }
 
 function decodeEntities(s: string): string {
@@ -198,11 +200,17 @@ export function cellToRichLines(
   variableMap: Record<string, string>,
   colType: string,
   mentionNameById: Record<string, string> = {},
+  optionColors: Record<string, string> | null = null,
 ): RichLine[] {
   if (!raw) return []
   if (colType === 'dropdown') {
-    const v = parseDropdownValues(raw).join(', ')
-    return v ? [{ segments: [{ text: v }], indent: 0 }] : []
+    const values = parseDropdownValues(raw)
+    if (!values.length) return []
+    return [{
+      segments: [{ text: values.join(', ') }],
+      indent: 0,
+      chips: values.map((text) => ({ text, color: optionColors?.[text] })),
+    }]
   }
   return parseRichHtml(resolveMentionsHtml(resolveVariablesHtml(raw, variableMap), mentionNameById))
 }

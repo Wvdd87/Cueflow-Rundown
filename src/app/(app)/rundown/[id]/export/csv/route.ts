@@ -5,10 +5,12 @@ import type { Rundown, Column, Cue, Cell, Variable, Mention } from '@/lib/supaba
 export const runtime = 'nodejs'
 
 export async function GET(
-  _req: Request,
+  req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params
+  // Script text is opt-in (?scripts=1, set by the Export dialog).
+  const includeScripts = new URL(req.url).searchParams.get('scripts') === '1'
   const supabase = await createClient()
   const {
     data: { user },
@@ -43,8 +45,8 @@ export async function GET(
     cells = (cellData ?? []) as Cell[]
   }
 
-  const rows = buildExportRows(columns, cues, cells, variables, mentions)
-  const csv = rowsToCsv(columns, rows)
+  const rows = buildExportRows(columns, cues, cells, variables, mentions, { includeScripts })
+  const csv = rowsToCsv(columns, rows, { includeScripts })
   const filename = `${rundown.name.replace(/[^a-z0-9]+/gi, '-')}.csv`
 
   return new Response(csv, {

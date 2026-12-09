@@ -417,6 +417,8 @@ export type Database = {
           mode: 'view' | 'edit'
           label: string | null
           visible_columns: string[] | null
+          /** Opt-in: send + show script text on this read-only link (phase 27). */
+          show_scripts: boolean
           created_at: string
         }
         Insert: {
@@ -426,11 +428,13 @@ export type Database = {
           mode?: 'view' | 'edit'
           label?: string | null
           visible_columns?: string[] | null
+          show_scripts?: boolean
           created_at?: string
         }
         Update: {
           label?: string | null
           visible_columns?: string[] | null
+          show_scripts?: boolean
         }
       }
       collaboration_links: {

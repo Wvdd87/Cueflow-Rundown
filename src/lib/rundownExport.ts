@@ -35,6 +35,22 @@ export interface ExportRow {
   titleRich: RichLine[]
   subtitleRich: RichLine[]
   cellsRich: RichLine[][]
+  /** Script text (all blocks, line breaks kept) — '' unless includeScripts. */
+  script: string
+  scriptRich: RichLine[]
+}
+
+export interface ExportOptions {
+  /** Include each cue's script/talent text (opt-in). */
+  includeScripts?: boolean
+}
+
+/** Non-empty script blocks of a cue, as one HTML string (blocks in order). */
+function cueScriptHtml(cue: Cue): string {
+  return (cue.scripts ?? [])
+    .map((b) => b.content ?? '')
+    .filter((html) => stripHtml(html).trim())
+    .join('')
 }
 
 /** Duration with zero-padded minutes so columns align: "09:00", "35:21", "1:02:15". */
@@ -55,9 +71,12 @@ function rowFor(
   columns: Column[],
   cellMap: Record<string, string>,
   varMap: Record<string, string>,
-  mentionNameById: Record<string, string>
+  mentionNameById: Record<string, string>,
+  includeScripts: boolean
 ): ExportRow {
   const t = timedMap[cue.id]
+  const scriptHtml = includeScripts ? cueScriptHtml(cue) : ''
+  const script = scriptHtml ? stripHtml(scriptHtml).trim() : ''
   const title = stripHtml(cue.title) || ''
   const subtitle = stripHtml(cue.subtitle) || ''
   const cells = columns.map((col) =>
@@ -68,7 +87,7 @@ function rowFor(
     isGroup: false,
     isChild,
     isEmpty:
-      !title && !subtitle && cue.duration_ms === 0 && cells.every((c) => !c.trim()),
+      !title && !subtitle && !script && cue.duration_ms === 0 && cells.every((c) => !c.trim()),
     color: cue.background_color ?? null,
     start: formatMsToTime(t?.calculated_start_ms ?? 0),
     duration: formatExportDuration(cue.duration_ms),
@@ -78,8 +97,10 @@ function rowFor(
     titleRich: parseRichHtml(cue.title),
     subtitleRich: parseRichHtml(cue.subtitle),
     cellsRich: columns.map((col) =>
-      cellToRichLines(cellMap[`${cue.id}:${col.id}`], varMap, col.col_type, mentionNameById)
+      cellToRichLines(cellMap[`${cue.id}:${col.id}`], varMap, col.col_type, mentionNameById, col.option_colors)
     ),
+    script,
+    scriptRich: scriptHtml ? parseRichHtml(scriptHtml) : [],
   }
 }
 
@@ -89,7 +110,8 @@ export function buildExportRows(
   cues: Cue[],
   cells: Cell[],
   variables: Variable[] = [],
-  mentions: Mention[] = []
+  mentions: Mention[] = [],
+  { includeScripts = false }: ExportOptions = {}
 ): ExportRow[] {
   const cellMap: Record<string, string> = Object.fromEntries(
     cells.map((c) => [`${c.cue_id}:${c.column_id}`, c.content ?? ''])
@@ -131,27 +153,28 @@ export function buildExportRows(
         titleRich: [],
         subtitleRich: [],
         cellsRich: columns.map(() => []),
+        script: '',
+        scriptRich: [],
       })
       for (const ch of item.children) {
-        rows.push(rowFor(ch, layout.numberOf[ch.id] ?? '', true, timedMap, columns, cellMap, varMap, mentionNameById))
+        rows.push(rowFor(ch, layout.numberOf[ch.id] ?? '', true, timedMap, columns, cellMap, varMap, mentionNameById, includeScripts))
       }
     } else {
-      rows.push(rowFor(item.cue, item.number, false, timedMap, columns, cellMap, varMap, mentionNameById))
+      rows.push(rowFor(item.cue, item.number, false, timedMap, columns, cellMap, varMap, mentionNameById, includeScripts))
     }
   }
   return rows
 }
 
-export function rowsToCsv(columns: Column[], rows: ExportRow[]): string {
+export function rowsToCsv(columns: Column[], rows: ExportRow[], { includeScripts = false }: ExportOptions = {}): string {
   const header = ['#', 'Start', 'Duration', 'Title', 'Subtitle', ...columns.map((c) => c.name)]
+  if (includeScripts) header.push('Script')
   const esc = (v: string) => `"${String(v).replace(/"/g, '""')}"`
   const lines = [header.map(esc).join(',')]
   for (const r of rows) {
-    lines.push(
-      [r.number, r.start, r.duration, r.title, r.subtitle, ...r.cells]
-        .map(esc)
-        .join(',')
-    )
+    const values = [r.number, r.start, r.duration, r.title, r.subtitle, ...r.cells]
+    if (includeScripts) values.push(r.script) // line breaks kept inside the quoted cell
+    lines.push(values.map(esc).join(','))
   }
   return lines.join('\r\n')
 }

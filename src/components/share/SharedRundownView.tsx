@@ -59,6 +59,8 @@ export interface SharedData {
   cells: Cell[]
   variables: Variable[]
   mentions?: Mention[]
+  /** Link settings echoed by get_shared_rundown (show_scripts since phase 27). */
+  share?: { label: string | null; visible_columns: string[] | null; show_scripts?: boolean }
 }
 
 const MIN_COL_WIDTH = CF.minColWidth
@@ -89,6 +91,8 @@ export function SharedRundownView({
   initialPrivateNotes?: Record<string, string>
 }) {
   const { rundown, columns = [], cues = [], cells = [], variables = [], mentions = [] } = data
+  // Script text is opt-in per link; the server also blanks scripts when off.
+  const showScripts = !!data.share?.show_scripts
   const live = useLiveSubscription(rundown.id)
   const scrollRef = useRef<HTMLDivElement>(null)
   const activeRowRef = useRef<HTMLDivElement>(null)
@@ -489,6 +493,8 @@ export function SharedRundownView({
                         renderRightCells={renderRightCells}
                         note={privateNotes[ch.id] ?? ''}
                         onNoteChange={handleNoteChange}
+                        showScripts={showScripts}
+                        rowWidth={rowWidth}
                       />
                     ))}
                   </div>
@@ -510,6 +516,8 @@ export function SharedRundownView({
                         renderRightCells={renderRightCells}
                   note={privateNotes[item.cue.id] ?? ''}
                   onNoteChange={handleNoteChange}
+                  showScripts={showScripts}
+                  rowWidth={rowWidth}
                 />
               )
             })}
@@ -588,10 +596,14 @@ interface ShareCueRowProps {
   renderRightCells: (cueId: string, baseBg: string) => React.ReactNode
   note: string
   onNoteChange: (cueId: string, value: string) => void
+  /** Link opted in to script text — render the cue's script blocks below it. */
+  showScripts: boolean
+  rowWidth: number
 }
 
 function ShareCueRow({
   cue, displayNumber, depth, live, activeRef, timeFormat, titleWidth, notesWidth, renderLeftCells, renderRightCells, note, onNoteChange,
+  showScripts, rowWidth,
 }: ShareCueRowProps) {
   const isActive = live.activeCueId === cue.id
   const isNext = live.nextCueId === cue.id
@@ -687,6 +699,32 @@ function ShareCueRow({
           <RichNoteCell value={note} onSave={(html) => onNoteChange(cue.id, html)} />
         </div>
       </div>
+
+      {showScripts && <ShareScripts scripts={cue.scripts ?? []} indent={labelIndent} width={rowWidth} />}
+    </div>
+  )
+}
+
+/** Read-only script blocks under a cue — mirrors the editor's ScriptDrawer. */
+function ShareScripts({ scripts, indent, width }: { scripts: Cue['scripts']; indent: number; width: number }) {
+  const blocks = scripts.filter((b) => stripHtml(b.content ?? ''))
+  if (blocks.length === 0) return null
+  return (
+    <div
+      data-testid="share-scripts"
+      className="flex flex-col gap-1.5"
+      style={{ width, boxSizing: 'border-box', paddingLeft: indent, paddingRight: 14, marginTop: 2 }}
+    >
+      {blocks.map((b) => (
+        <div key={b.id} className="bg-[#111116] border border-[#1d1d24]">
+          <p className="px-3 pt-2 pb-1 font-cond text-[9px] font-bold uppercase tracking-[0.16em] text-[#5a5c66]">Script</p>
+          <div
+            className="tiptap-cell px-3 pb-2.5 text-[13px] leading-[1.6] break-words [overflow-wrap:anywhere]"
+            style={{ color: 'rgba(238,240,243,0.6)' }}
+            dangerouslySetInnerHTML={{ __html: b.content }}
+          />
+        </div>
+      ))}
     </div>
   )
 }

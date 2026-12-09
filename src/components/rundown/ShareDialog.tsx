@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
-import { Link2, Copy, Check, Trash2, Globe, Plus, Loader2, Share2 } from 'lucide-react'
+import { Link2, Copy, Check, Trash2, Globe, Plus, Loader2, Share2, ScrollText } from 'lucide-react'
 import {
   Dialog,
   DialogContent,
@@ -77,6 +77,16 @@ export function ShareDialog({ rundownId, columns, open, onOpenChange }: ShareDia
     )
     const r = await updateShare(share.id, { visibleColumns: next })
     if (r.error) toast.error(r.error)
+  }
+
+  async function toggleScripts(share: RundownShare) {
+    const next = !share.show_scripts
+    setShares((prev) => prev.map((s) => (s.id === share.id ? { ...s, show_scripts: next } : s)))
+    const r = await updateShare(share.id, { showScripts: next })
+    if (r.error) {
+      setShares((prev) => prev.map((s) => (s.id === share.id ? { ...s, show_scripts: !next } : s)))
+      toast.error(r.error)
+    }
   }
 
   async function renameShare(share: RundownShare, label: string) {
@@ -181,6 +191,19 @@ export function ShareDialog({ rundownId, columns, open, onOpenChange }: ShareDia
                     </div>
                   </div>
                 )}
+
+                {/* Script text — opt-in per link; only sent to viewers when on. */}
+                <label className="flex items-center gap-2 pt-1 cursor-pointer select-none w-fit">
+                  <input
+                    type="checkbox"
+                    data-testid="share-show-scripts"
+                    checked={!!share.show_scripts}
+                    onChange={() => toggleScripts(share)}
+                    className="accent-[#f0a838]"
+                  />
+                  <ScrollText className="w-3.5 h-3.5 text-[#9ba0ab]" />
+                  <span className="text-xs text-[#c8c9d0]">Show script text</span>
+                </label>
               </div>
             ))}
           </div>

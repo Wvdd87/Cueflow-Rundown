@@ -13,7 +13,6 @@ import {
   Share2,
   MonitorPlay,
   FileDown,
-  FileSpreadsheet,
   Code,
   Trash2,
   RotateCcw,
@@ -29,6 +28,7 @@ import {
   renameRundown,
   saveAsTemplate,
 } from '@/app/actions/rundowns'
+import { ExportDialog } from './ExportDialog'
 import { ShareDialog } from './ShareDialog'
 import { SaveIndicator } from './SaveIndicator'
 import type { SaveStatus } from './RundownDataContext'
@@ -145,6 +145,7 @@ export function RundownHeader({
   const [editing, setEditing] = useState(false)
   const [statusOpen, setStatusOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
+  const [exportOpen, setExportOpen] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -416,23 +417,9 @@ export function RundownHeader({
               </DropdownMenuItem>
             </>
           )}
-          <DropdownMenuItem
-            render={
-              <a
-                href={collab ? `/share/collab/${collab.token}/export/pdf` : `/rundown/${rundown.id}/export/pdf`}
-                target="_blank"
-                rel="noopener noreferrer"
-              />
-            }
-            className={MENU_ITEM}
-          >
-            <FileDown className="w-3.5 h-3.5 text-[#9ba0ab]" /> Export PDF
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            render={<a href={collab ? `/share/collab/${collab.token}/export/csv` : `/rundown/${rundown.id}/export/csv`} />}
-            className={MENU_ITEM}
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5 text-[#9ba0ab]" /> Export CSV
+          {/* One entry → Export dialog: choose PDF / CSV + optional script text. */}
+          <DropdownMenuItem data-testid="export-menu-item" onClick={() => setExportOpen(true)} className={MENU_ITEM}>
+            <FileDown className="w-3.5 h-3.5 text-[#9ba0ab]" /> Export…
           </DropdownMenuItem>
           <SoonItem icon={<MonitorPlay className="w-3.5 h-3.5" />} label="Generate output" />
           <SoonItem icon={<Code className="w-3.5 h-3.5" />} label="API docs" />
@@ -444,6 +431,12 @@ export function RundownHeader({
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+
+      <ExportDialog
+        open={exportOpen}
+        onOpenChange={setExportOpen}
+        baseUrl={collab ? `/share/collab/${collab.token}/export` : `/rundown/${rundown.id}/export`}
+      />
 
       {!collab && (
         <ShareDialog

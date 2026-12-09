@@ -313,9 +313,21 @@ export function useGridNavigation({
       // native editing behaviour.
       const active = document.activeElement
       if (resolveFocusedContext(active, !!focusedCell) !== 'grid') return
-      if (!focusedCell && isEditableEl(active)) return
 
-      const editing = isEditingFocusedCell()
+      // "Editing" is decided by where native focus actually is, not by whether
+      // focusedCell still matches: a new cue's title is focused under its
+      // optimistic temp id, which is then swapped for the real id — focusedCell
+      // went stale, the editor looked "not editing", and Space was swallowed as
+      // "open focused cell". Re-sync focusedCell to the edited cell instead.
+      const editedCell = isEditableEl(active) ? active.closest(CELL_WRAPPER) : null
+      if (editedCell) {
+        const cueId = editedCell.getAttribute('data-row-id')
+        const colId = editedCell.getAttribute('data-col-id')
+        if (cueId && colId && (focusedCell?.cueId !== cueId || focusedCell?.colId !== colId)) {
+          setFocusedCell({ cueId, colId })
+        }
+      }
+      const editing = !!editedCell || isEditingFocusedCell()
 
       if (!editing) {
         if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && focusedCell) {
