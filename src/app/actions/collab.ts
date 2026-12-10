@@ -60,7 +60,7 @@ export async function collabAddHeading(token: string, afterPosition: number) {
 export async function collabUpdateCue(
   token: string,
   cueId: string,
-  updates: Partial<Pick<Cue, 'title' | 'subtitle' | 'cue_number' | 'duration_ms' | 'duration_mode' | 'scripts' | 'not_final' | 'start_type' | 'start_time_override' | 'auto_start' | 'background_color' | 'locked' | 'group_id' | 'cue_type'>>
+  updates: Partial<Pick<Cue, 'title' | 'subtitle' | 'cue_number' | 'duration_ms' | 'duration_mode' | 'scripts' | 'not_final' | 'start_type' | 'start_time_override' | 'auto_start' | 'background_color' | 'locked' | 'group_id' | 'cue_type' | 'hidden'>>
 ) {
   const supabase = await createClient()
   const { error } = await (supabase.rpc as unknown as RpcFn)('collab_update_cue', {

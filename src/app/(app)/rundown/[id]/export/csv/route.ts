@@ -10,7 +10,9 @@ export async function GET(
 ) {
   const { id } = await params
   // Script text is opt-in (?scripts=1, set by the Export dialog).
-  const includeScripts = new URL(req.url).searchParams.get('scripts') === '1'
+  const query = new URL(req.url).searchParams
+  const includeScripts = query.get('scripts') === '1'
+  const includeHidden = query.get('hidden') === '1'
   const supabase = await createClient()
   const {
     data: { user },
@@ -45,8 +47,8 @@ export async function GET(
     cells = (cellData ?? []) as Cell[]
   }
 
-  const rows = buildExportRows(columns, cues, cells, variables, mentions, { includeScripts })
-  const csv = rowsToCsv(columns, rows, { includeScripts })
+  const rows = buildExportRows(columns, cues, cells, variables, mentions, { includeScripts, includeHidden })
+  const csv = rowsToCsv(columns, rows, { includeScripts, includeHidden })
   const filename = `${rundown.name.replace(/[^a-z0-9]+/gi, '-')}.csv`
 
   return new Response(csv, {

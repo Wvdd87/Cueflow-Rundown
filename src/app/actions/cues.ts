@@ -100,7 +100,7 @@ export async function convertCueToHeading(id: string, rundownId: string) {
 export async function updateCue(
   id: string,
   rundownId: string,
-  updates: Partial<Pick<Cue, 'title' | 'subtitle' | 'cue_number' | 'cue_type' | 'duration_ms' | 'duration_mode' | 'scripts' | 'not_final' | 'start_type' | 'start_time_override' | 'auto_start' | 'background_color' | 'locked' | 'group_id'>>
+  updates: Partial<Pick<Cue, 'title' | 'subtitle' | 'cue_number' | 'cue_type' | 'duration_ms' | 'duration_mode' | 'scripts' | 'not_final' | 'start_type' | 'start_time_override' | 'auto_start' | 'background_color' | 'locked' | 'group_id' | 'hidden'>>
 ) {
   const { supabase } = await getRundownAccess(rundownId)
 
@@ -228,6 +228,20 @@ export async function setCuesBackground(
   const { error } = await supabase
     .from('cues')
     .update({ background_color: color } as never)
+    .in('id', ids)
+  if (error) return { error: error.message }
+  revalidatePath(`/rundown/${rundownId}`)
+  return { success: true }
+}
+
+/** Hide or unhide several cues at once (hidden cues keep their number but are
+ *  skipped by timing and the live show). */
+export async function setCuesHidden(rundownId: string, ids: string[], hidden: boolean) {
+  const { supabase } = await getRundownAccess(rundownId)
+  const { error } = await supabase
+    .from('cues')
+    .update({ hidden } as never)
+    .eq('rundown_id', rundownId)
     .in('id', ids)
   if (error) return { error: error.message }
   revalidatePath(`/rundown/${rundownId}`)

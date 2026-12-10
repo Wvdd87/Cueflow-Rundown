@@ -18,6 +18,7 @@ import {
   TriangleAlert,
   CheckCircle2,
   Loader2,
+  EyeOff,
 } from 'lucide-react'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
@@ -112,6 +113,10 @@ interface CueRowProps {
   /** Debounced conditional-rules result for this row (#65) — background/text
    *  color already resolved against the manual color, plus a not-final flag. */
   ruleResult?: RuleRowResult
+  /** Hide this cue (keeps it, skips it in timing/show). Omitted = not allowed. */
+  onHide?: (id: string) => void
+  /** Why Hide is unavailable right now (e.g. it's the running cue). */
+  hideDisabledReason?: string | null
 }
 
 const LABEL_FONT =
@@ -170,6 +175,8 @@ export function CueRow({
   focusedColId = null,
   onCellFocus,
   ruleResult,
+  onHide,
+  hideDisabledReason = null,
 }: CueRowProps) {
   const { trackSave, actions } = useRundownData()
   const [editingDuration, setEditingDuration] = useState(false)
@@ -445,6 +452,18 @@ export function CueRow({
                 <DropdownMenuItem onClick={() => onRemoveFromGroup(cue.id)} className={MI}>
                   <Ungroup className="w-3.5 h-3.5 text-[#9ba0ab]" /> Remove from group
                 </DropdownMenuItem>
+              )}
+              {onHide && (
+                <div title={hideDisabledReason ?? undefined}>
+                  <DropdownMenuItem
+                    onClick={hideDisabledReason ? undefined : () => onHide(cue.id)}
+                    disabled={!!hideDisabledReason}
+                    data-testid="hide-cue-menu-item"
+                    className={cn(MI, hideDisabledReason && 'opacity-40')}
+                  >
+                    <EyeOff className="w-3.5 h-3.5 text-[#9ba0ab]" /> Hide cue
+                  </DropdownMenuItem>
+                </div>
               )}
               <DropdownMenuItem onClick={() => onConvertToHeading(cue.id)} data-testid="convert-to-heading-menu-item" className={MI}>
                 <HeadingIcon className="w-3.5 h-3.5 text-[#9ba0ab]" /> Convert to heading

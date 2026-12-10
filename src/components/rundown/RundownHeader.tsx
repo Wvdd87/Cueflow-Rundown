@@ -29,6 +29,7 @@ import {
   saveAsTemplate,
 } from '@/app/actions/rundowns'
 import { ExportDialog } from './ExportDialog'
+import { HiddenCuesMenu } from './HiddenCuesMenu'
 import { ShareDialog } from './ShareDialog'
 import { SaveIndicator } from './SaveIndicator'
 import type { SaveStatus } from './RundownDataContext'
@@ -93,6 +94,8 @@ interface RundownHeaderProps {
   cells: Record<string, string>
   filters: CueFilterState
   onFiltersChange: (next: CueFilterState) => void
+  /** Hidden-cues button + popover next to Filter (rendered only while ≥1 cue is hidden). */
+  hiddenMenu?: React.ComponentProps<typeof HiddenCuesMenu>
 }
 
 const STATUS_DESC: Record<RundownStatus, string> = {
@@ -140,6 +143,7 @@ export function RundownHeader({
   cells,
   filters,
   onFiltersChange,
+  hiddenMenu,
 }: RundownHeaderProps) {
   const [name, setName] = useState(rundown.name)
   const [editing, setEditing] = useState(false)
@@ -269,6 +273,8 @@ export function RundownHeader({
       <div className="flex-1" />
 
       <CueFilterButton columns={columns} cues={cues} cells={cells} filters={filters} onChange={onFiltersChange} />
+
+      {hiddenMenu && <HiddenCuesMenu {...hiddenMenu} />}
 
       <RundownSearch cues={searchCues} onSelect={onSearchSelect} />
 

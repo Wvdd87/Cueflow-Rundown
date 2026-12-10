@@ -217,3 +217,38 @@ export function usePresence(rundownId: string, me: PresenceUser | null): Presenc
 
   return others
 }
+
+/** Hide/unhide notifications. Cue edits aren't otherwise pushed between
+ *  sessions, but hiding changes what every editor, collaborator and viewer
+ *  sees (and what the live show runs), so it is broadcast on its own channel.
+ *  The DB write is the source of truth — this only spares a reload.
+ *  Returns `notify(ids, hidden)` for the sender; `onRemote` runs for messages
+ *  from other sessions (Supabase broadcast doesn't echo to the sender). */
+export function useHiddenCueSync(
+  rundownId: string,
+  onRemote: (ids: string[], hidden: boolean) => void
+): (ids: string[], hidden: boolean) => void {
+  const channelRef = useRef<RealtimeChannel | null>(null)
+  const onRemoteRef = useRef(onRemote)
+  onRemoteRef.current = onRemote
+
+  useEffect(() => {
+    const supa = createClient()
+    const channel = supa.channel(`rundown-hidden-${rundownId}`)
+    channel
+      .on('broadcast', { event: 'hidden' }, ({ payload }) => {
+        const ids = Array.isArray(payload?.ids) ? (payload.ids as string[]) : []
+        if (ids.length) onRemoteRef.current(ids, !!payload?.hidden)
+      })
+      .subscribe()
+    channelRef.current = channel
+    return () => {
+      supa.removeChannel(channel)
+      channelRef.current = null
+    }
+  }, [rundownId])
+
+  return useCallback((ids: string[], hidden: boolean) => {
+    channelRef.current?.send({ type: 'broadcast', event: 'hidden', payload: { ids, hidden } })
+  }, [])
+}

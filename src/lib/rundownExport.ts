@@ -38,11 +38,16 @@ export interface ExportRow {
   /** Script text (all blocks, line breaks kept) — '' unless includeScripts. */
   script: string
   scriptRich: RichLine[]
+  /** Hidden cue/group (only present when includeHidden). */
+  isHidden: boolean
 }
 
 export interface ExportOptions {
   /** Include each cue's script/talent text (opt-in). */
   includeScripts?: boolean
+  /** Include hidden cues (opt-in). Off: they're left out and the remaining
+   *  numbers keep their gaps, exactly as in the show. */
+  includeHidden?: boolean
 }
 
 /** Non-empty script blocks of a cue, as one HTML string (blocks in order). */
@@ -101,6 +106,7 @@ function rowFor(
     ),
     script,
     scriptRich: scriptHtml ? parseRichHtml(scriptHtml) : [],
+    isHidden: !!t?.is_hidden,
   }
 }
 
@@ -111,7 +117,7 @@ export function buildExportRows(
   cells: Cell[],
   variables: Variable[] = [],
   mentions: Mention[] = [],
-  { includeScripts = false }: ExportOptions = {}
+  { includeScripts = false, includeHidden = false }: ExportOptions = {}
 ): ExportRow[] {
   const cellMap: Record<string, string> = Object.fromEntries(
     cells.map((c) => [`${c.cue_id}:${c.column_id}`, c.content ?? ''])
@@ -131,14 +137,21 @@ export function buildExportRows(
   const rows: ExportRow[] = []
   for (const item of layout.items) {
     if (item.type === 'group') {
+      const headingHidden = !!timedMap[item.heading.id]?.is_hidden
+      if (headingHidden && !includeHidden) continue
+      const shownChildren = includeHidden ? item.children : item.children.filter((c) => !timedMap[c.id]?.is_hidden)
+      // A group whose cues are all hidden has nothing left to run.
+      if (!includeHidden && item.children.length > 0 && shownChildren.length === 0) continue
       const title = stripHtml(item.heading.title) || ''
       const hasChildren = item.children.length > 0
       // A heading is a section divider — wall-clock start/duration only make
       // sense when it wraps children (section total); otherwise leave blank.
-      const dur = item.children.reduce((s, c) => s + c.duration_ms, 0)
-      const startMs = hasChildren
-        ? timedMap[item.children[0].id]?.calculated_start_ms ?? 0
-        : 0
+      // Hidden cues never count towards the section's time.
+      const counted = item.children.filter((c) => !timedMap[c.id]?.is_hidden)
+      const dur = counted.reduce((s, c) => s + c.duration_ms, 0)
+      const startMs = counted.length
+        ? timedMap[counted[0].id]?.calculated_start_ms ?? 0
+        : hasChildren ? timedMap[item.children[0].id]?.calculated_start_ms ?? 0 : 0
       rows.push({
         number: item.number,
         isGroup: true,
@@ -155,25 +168,29 @@ export function buildExportRows(
         cellsRich: columns.map(() => []),
         script: '',
         scriptRich: [],
+        isHidden: headingHidden,
       })
-      for (const ch of item.children) {
+      for (const ch of shownChildren) {
         rows.push(rowFor(ch, layout.numberOf[ch.id] ?? '', true, timedMap, columns, cellMap, varMap, mentionNameById, includeScripts))
       }
     } else {
+      if (timedMap[item.cue.id]?.is_hidden && !includeHidden) continue
       rows.push(rowFor(item.cue, item.number, false, timedMap, columns, cellMap, varMap, mentionNameById, includeScripts))
     }
   }
   return rows
 }
 
-export function rowsToCsv(columns: Column[], rows: ExportRow[], { includeScripts = false }: ExportOptions = {}): string {
+export function rowsToCsv(columns: Column[], rows: ExportRow[], { includeScripts = false, includeHidden = false }: ExportOptions = {}): string {
   const header = ['#', 'Start', 'Duration', 'Title', 'Subtitle', ...columns.map((c) => c.name)]
   if (includeScripts) header.push('Script')
+  if (includeHidden) header.push('Hidden')
   const esc = (v: string) => `"${String(v).replace(/"/g, '""')}"`
   const lines = [header.map(esc).join(',')]
   for (const r of rows) {
     const values = [r.number, r.start, r.duration, r.title, r.subtitle, ...r.cells]
     if (includeScripts) values.push(r.script) // line breaks kept inside the quoted cell
+    if (includeHidden) values.push(r.isHidden ? 'yes' : '')
     lines.push(values.map(esc).join(','))
   }
   return lines.join('\r\n')

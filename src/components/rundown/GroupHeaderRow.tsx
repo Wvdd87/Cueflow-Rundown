@@ -10,6 +10,7 @@ import {
   Trash2,
   AlignLeft,
   Plus,
+  EyeOff,
 } from 'lucide-react'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
@@ -56,6 +57,11 @@ interface GroupHeaderRowProps {
   focused?: boolean
   onCellFocus?: (id: string, colId: string) => void
   ruleResult?: RuleRowResult
+  /** Every child cue is hidden: render dimmed, without timing. */
+  dimmed?: boolean
+  /** Hide the group/heading (a group hides with all its cues). */
+  onHide?: (id: string) => void
+  hideDisabledReason?: string | null
 }
 
 const MI = 'gap-2.5 px-3.5 py-2.5 font-cond text-[11px] font-bold uppercase tracking-[0.1em] text-[#c8c9d0] focus:bg-[#16161c] focus:text-[#eef0f3] cursor-pointer'
@@ -80,6 +86,9 @@ export function GroupHeaderRow({
   focused = false,
   onCellFocus,
   ruleResult,
+  dimmed = false,
+  onHide,
+  hideDisabledReason = null,
 }: GroupHeaderRowProps) {
   const isGroup = aggregate.count > 0
   const [editing, setEditing] = useState(false)
@@ -94,7 +103,7 @@ export function GroupHeaderRow({
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,
-    opacity: isDragging ? 0.5 : 1,
+    opacity: isDragging ? 0.5 : dimmed ? 0.45 : 1,
     width: rowWidth,
     minHeight: CF.minRowH,
     marginTop: isGroup ? 0 : 30,
@@ -223,6 +232,18 @@ export function GroupHeaderRow({
                 </DropdownMenuItem>
               )
             )}
+            {onHide && (
+              <div title={hideDisabledReason ?? undefined}>
+                <DropdownMenuItem
+                  onClick={hideDisabledReason ? undefined : () => onHide(heading.id)}
+                  disabled={!!hideDisabledReason}
+                  data-testid="hide-group-menu-item"
+                  className={`${MI}${hideDisabledReason ? ' opacity-40' : ''}`}
+                >
+                  <EyeOff className="w-3.5 h-3.5 text-[#9ba0ab]" /> {isGroup ? 'Hide group' : 'Hide heading'}
+                </DropdownMenuItem>
+              </div>
+            )}
             <DropdownMenuSeparator className="bg-[#1d1d24]" />
             <DropdownMenuItem
               onClick={() => onDelete(heading.id)}
@@ -292,7 +313,12 @@ export function GroupHeaderRow({
                 : (isGroup ? 'New group' : 'Untitled heading')}
             </button>
           )}
-          {isGroup && (
+          {isGroup && dimmed && (
+            <div className="mt-0.5 font-cond text-[9px] font-bold uppercase tracking-[0.16em] text-[#7c7e8a]" data-testid="group-all-hidden">
+              All cues hidden
+            </div>
+          )}
+          {isGroup && !dimmed && (
             <div
               className="flex items-center gap-2.5 mt-0.5 font-mono text-[11px]"
               style={{ color: effectiveBg ? ct.mid : '#888b96' }}

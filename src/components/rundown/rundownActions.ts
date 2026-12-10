@@ -6,7 +6,7 @@ import { upsertPrivateNote } from '@/app/actions/privateNotes'
 import * as collab from '@/app/actions/collab'
 import type { Cue, Cell, Column, CellAttachment } from '@/lib/supabase/types'
 
-type CueUpdates = Partial<Pick<Cue, 'title' | 'subtitle' | 'cue_number' | 'cue_type' | 'duration_ms' | 'duration_mode' | 'scripts' | 'not_final' | 'start_type' | 'start_time_override' | 'auto_start' | 'background_color' | 'locked' | 'group_id'>>
+type CueUpdates = Partial<Pick<Cue, 'title' | 'subtitle' | 'cue_number' | 'cue_type' | 'duration_ms' | 'duration_mode' | 'scripts' | 'not_final' | 'start_type' | 'start_time_override' | 'auto_start' | 'background_color' | 'locked' | 'group_id' | 'hidden'>>
 
 /** Every mutation the rundown editor performs, with rundownId/token already
  *  bound — so CueRow, ColumnHeaders, RundownEditor etc. can call the same
@@ -24,6 +24,7 @@ export interface RundownActions {
   deleteCues: (ids: string[]) => Promise<{ error?: string }>
   reorderCues: (orderedIds: string[]) => Promise<{ error?: string }>
   setCuesBackground: (ids: string[], color: string | null) => Promise<{ error?: string }>
+  setCuesHidden: (ids: string[], hidden: boolean) => Promise<{ error?: string }>
   duplicateCues: (ids: string[]) => Promise<{ error?: string; newIds?: Record<string, string> }>
   getRundownCues: () => Promise<{ cues: Cue[]; cells: Cell[] }>
   upsertCell: (
@@ -65,6 +66,7 @@ export function createAdminActions(rundownId: string): RundownActions {
     deleteCues: (ids) => adminCues.deleteCues(rundownId, ids),
     reorderCues: (orderedIds) => adminCues.reorderCues(rundownId, orderedIds),
     setCuesBackground: (ids, color) => adminCues.setCuesBackground(rundownId, ids, color),
+    setCuesHidden: (ids, hidden) => adminCues.setCuesHidden(rundownId, ids, hidden),
     duplicateCues: (ids) => adminCues.duplicateCues(rundownId, ids),
     getRundownCues: () => adminCues.getRundownCues(rundownId),
     upsertCell: (cueId, columnId, content, attachments) =>
@@ -93,6 +95,11 @@ export function createCollabActions(token: string): RundownActions {
     deleteCues: (ids) => collab.collabDeleteCues(token, ids),
     reorderCues: (orderedIds) => collab.collabReorderCues(token, orderedIds),
     setCuesBackground: (ids, color) => collab.collabSetCuesBackground(token, ids, color),
+    // No bulk RPC: one allow-listed collab_update_cue per cue (schema_phase28).
+    setCuesHidden: async (ids, hidden) => {
+      const results = await Promise.all(ids.map((id) => collab.collabUpdateCue(token, id, { hidden })))
+      return results.find((r) => r.error) ?? {}
+    },
     duplicateCues: (ids) => collab.collabDuplicateCues(token, ids),
     getRundownCues: () => collab.collabGetRundownCues(token),
     upsertCell: (cueId, columnId, content, attachments) =>

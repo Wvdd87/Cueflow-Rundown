@@ -44,6 +44,7 @@ const GROUPS: ShortcutGroup[] = [
     rows: [
       ['⌘/Ctrl + Z', 'Undo'],
       ['⌘/Ctrl + Shift + Z / Y', 'Redo'],
+      ['⌥/Alt + H', 'Hide / unhide the selected cues (or the focused row)'],
     ],
   },
 ]

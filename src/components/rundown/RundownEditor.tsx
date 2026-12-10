@@ -53,12 +53,16 @@ import { CellClipboardOverlay } from './CellClipboardOverlay'
 import { buildCueLayout, formatCueNumber } from './cueTree'
 import { CF, totalRowWidth, PRIVATE_NOTES_ID } from './layout'
 import { useFollowLiveCue } from './useFollowLiveCue'
+import { HiddenCueRow } from './HiddenCueRow'
+import type { HiddenCueEntry } from './HiddenCuesMenu'
+import { effectiveHiddenIds } from '@/lib/hiddenCues'
 import { parseDropdownCellValues } from '@/lib/dropdownValues'
 import { DEFAULT_SCRIPT_TEXT_SIZE, SCRIPT_FONT_SIZE_VAR, isScriptTextSize, scriptTextSizePx, type ScriptTextSize } from '@/lib/scriptTextSize'
 import { useLiveShow } from './useLiveShow'
-import { useBroadcastLive, useLeaderState, useLiveSubscription, usePresence, colorForIdentity } from './liveSync'
+import { useBroadcastLive, useLeaderState, useLiveSubscription, usePresence, colorForIdentity, useHiddenCueSync } from './liveSync'
 import {
   calculateTimings,
+  plannedEndMs as computePlannedEndMs,
   formatMsToTimeDisplay,
   formatDuration,
   type CueTimingOutput,
@@ -142,6 +146,8 @@ function normalizeCue(c: Cue): Cue {
     scripts: c.scripts ?? [],
     duration_mode: c.duration_mode ?? 'manual',
     not_final: c.not_final ?? false,
+    // Absent until schema_phase28.sql is applied.
+    hidden: c.hidden ?? false,
   }
 }
 
@@ -212,6 +218,16 @@ export function RundownEditor({
   // mount (see the hydrate effect) — this avoids React hydration mismatches.
   const [hiddenCols, setHiddenCols] = useState<Set<string>>(() => new Set())
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set())
+  // "Show hidden cues" — per user. On: hidden cues render as slim dimmed rows;
+  // off: they're collapsed out of the grid entirely. Live mode always hides them.
+  const [showHidden, setShowHidden] = useState(true)
+  // Hidden rows temporarily revealed (switch off) by clicking them in the
+  // hidden-cues list; cleared whenever the switch changes.
+  const [revealedIds, setRevealedIds] = useState<Set<string>>(() => new Set())
+  const changeShowHidden = useCallback((v: boolean) => {
+    setShowHidden(v)
+    setRevealedIds(new Set())
+  }, [])
   const [privateNotesIndex, setPrivateNotesIndex] = useState<number>(9999)
   const [titleIndex, setTitleIndex] = useState<number>(0)
   const [titleWidth, setTitleWidth] = useState<number>(240)
@@ -290,6 +306,7 @@ export function RundownEditor({
   useEffect(() => {
     setHiddenCols(loadSet(rundown.id, 'hiddenCols'))
     setCollapsedGroups(loadSet(rundown.id, 'collapsedGroups'))
+    if (window.localStorage.getItem(lsKey(rundown.id, 'showHidden')) === '0') setShowHidden(false)
     const tw = window.localStorage.getItem(lsKey(rundown.id, 'titleWidth'))
     const twN = tw ? parseInt(tw, 10) : NaN
     if (!isNaN(twN)) setTitleWidth(twN)
@@ -321,6 +338,10 @@ export function RundownEditor({
     if (!hydrated) return
     window.localStorage.setItem(lsKey(rundown.id, 'collapsedGroups'), JSON.stringify([...collapsedGroups]))
   }, [collapsedGroups, rundown.id, hydrated])
+  useEffect(() => {
+    if (!hydrated) return
+    window.localStorage.setItem(lsKey(rundown.id, 'showHidden'), showHidden ? '1' : '0')
+  }, [showHidden, rundown.id, hydrated])
   useEffect(() => {
     if (!hydrated) return
     window.localStorage.setItem(lsKey(rundown.id, 'privateNotesIndex'), String(privateNotesIndex))
@@ -375,9 +396,12 @@ export function RundownEditor({
 
   // --- Layout + timing ---
   const layout = useMemo(() => buildCueLayout(cues), [cues])
+  // Hidden itself or inside a hidden group. Numbers (layout.numberOf) still
+  // count every cue, so hiding/unhiding never renumbers anything.
+  const hiddenIds = useMemo(() => effectiveHiddenIds(cues), [cues])
 
   const searchCues = useMemo<SearchCue[]>(() =>
-    layout.docOrder.map((c) => ({
+    layout.docOrder.filter((c) => showHidden || !hiddenIds.has(c.id)).map((c) => ({
       id: c.id,
       displayNumber: formatCueNumber(
         layout.numberOf[c.id] ?? '',
@@ -388,7 +412,7 @@ export function RundownEditor({
       title: stripHtml(c.title ?? ''),
       cue_type: c.cue_type as 'cue' | 'heading',
     }))
-  , [layout, rundownSettings])
+  , [layout, rundownSettings, showHidden, hiddenIds])
 
   const notFinalCues = useMemo<NotFinalCueRef[]>(() =>
     layout.docOrder
@@ -459,9 +483,10 @@ export function RundownEditor({
     () => cues.filter((c) => c.cue_type === 'heading').map((h) => ({ id: h.id, title: h.title })),
     [cues]
   )
-  // Live navigation skips heading rows
+  // Live navigation skips heading rows and hidden cues (next/prev, hard-start
+  // auto-fire and auto-advance all walk this list).
   const liveCues = useMemo(
-    () => timedCues.filter((c) => c.cue_type !== 'heading'),
+    () => timedCues.filter((c) => c.cue_type !== 'heading' && !c.is_hidden),
     [timedCues]
   )
   const live = useLiveShow(liveCues)
@@ -649,38 +674,81 @@ export function RundownEditor({
   )
 
   const realCueCount = useMemo(
-    () => cues.filter((c) => c.cue_type !== 'heading').length,
-    [cues]
+    () => cues.filter((c) => c.cue_type !== 'heading' && !hiddenIds.has(c.id)).length,
+    [cues, hiddenIds]
   )
   const totalDurationMs = useMemo(
-    () => cues.reduce((s, c) => s + (c.cue_type === 'heading' ? 0 : c.duration_ms), 0),
-    [cues]
+    () => cues.reduce((s, c) => s + (c.cue_type === 'heading' || hiddenIds.has(c.id) ? 0 : c.duration_ms), 0),
+    [cues, hiddenIds]
   )
+  // Hidden cues (a hidden group counts its cues; a hidden empty heading counts 1).
+  const hiddenCount = useMemo(() => {
+    const withChildren = new Set(cues.filter((c) => c.group_id).map((c) => c.group_id))
+    return cues.filter((c) => hiddenIds.has(c.id) && (c.cue_type !== 'heading' || !withChildren.has(c.id))).length
+  }, [cues, hiddenIds])
+  // Rows for the hidden-cues popover, in document order. A hidden group lists
+  // its cues beneath it; hidden cues of a visible group sit under a label row
+  // with the group's number/name.
+  const hiddenEntries = useMemo<HiddenCueEntry[]>(() => {
+    const fmt = (raw: string) => formatCueNumber(raw, rundownSettings.cue_number_prefix, rundownSettings.cue_number_start, rundownSettings.cue_number_digits)
+    const out: HiddenCueEntry[] = []
+    const child = (ch: Cue, canUnhide: boolean): HiddenCueEntry => ({
+      id: ch.id, number: fmt(layout.numberOf[ch.id] ?? ''), title: ch.title, durationMs: ch.duration_ms, depth: 1, kind: 'cue', canUnhide,
+    })
+    for (const item of layout.items) {
+      if (item.type === 'group') {
+        const h = item.heading
+        if (h.hidden) {
+          out.push({
+            id: h.id, number: fmt(item.number), title: h.title,
+            durationMs: item.children.length ? item.children.filter((c) => !c.hidden).reduce((t, c) => t + c.duration_ms, 0) : null,
+            depth: 0, kind: item.children.length ? 'group' : 'heading', canUnhide: true,
+          })
+          for (const ch of item.children) out.push(child(ch, !!ch.hidden))
+        } else {
+          const hiddenKids = item.children.filter((c) => c.hidden)
+          if (hiddenKids.length) {
+            out.push({ id: h.id, number: fmt(item.number), title: h.title, durationMs: null, depth: 0, kind: 'label', canUnhide: false })
+            for (const ch of hiddenKids) out.push(child(ch, true))
+          }
+        }
+      } else if (item.cue.hidden) {
+        out.push({ id: item.cue.id, number: fmt(item.number), title: item.cue.title, durationMs: item.cue.duration_ms, depth: 0, kind: 'cue', canUnhide: true })
+      }
+    }
+    return out
+  }, [layout, rundownSettings])
+  const showHiddenRows = showHidden && !effectiveLive.isLive
+  const isRevealed = (id: string) => !effectiveLive.isLive && revealedIds.has(id)
 
   // Filters only affect which rows render — the timing/live pipeline above
   // always sees every cue, so hiding a cue from view can never skip it live.
   const filtersActive = hasActiveFilters(filters)
-  const visibility = useMemo(
-    () => computeCueVisibility(layout, filters, cells),
-    [layout, filters, cells]
-  )
+  const visibility = useMemo(() => {
+    const v = computeCueVisibility(layout, filters, cells)
+    if (showHiddenRows) return v
+    // Hidden cues drop out of the grid (and the live show) entirely — except
+    // rows the user just jumped to from the hidden-cues list.
+    const keep = (id: string) => !hiddenIds.has(id) || (!effectiveLive.isLive && revealedIds.has(id))
+    return {
+      ...v,
+      cueIds: new Set([...v.cueIds].filter(keep)),
+      headingIds: new Set([...v.headingIds].filter(keep)),
+    }
+  }, [layout, filters, cells, showHiddenRows, hiddenIds, revealedIds, effectiveLive.isLive])
   const visibleCueCount = useMemo(
-    () => cues.filter((c) => c.cue_type !== 'heading' && visibility.cueIds.has(c.id)).length,
-    [cues, visibility]
+    () => cues.filter((c) => c.cue_type !== 'heading' && !hiddenIds.has(c.id) && visibility.cueIds.has(c.id)).length,
+    [cues, visibility, hiddenIds]
   )
   const visibleDurationMs = useMemo(
     () =>
       cues.reduce(
-        (s, c) => s + (c.cue_type === 'heading' || !visibility.cueIds.has(c.id) ? 0 : c.duration_ms),
+        (s, c) => s + (c.cue_type === 'heading' || hiddenIds.has(c.id) || !visibility.cueIds.has(c.id) ? 0 : c.duration_ms),
         0
       ),
-    [cues, visibility]
+    [cues, visibility, hiddenIds]
   )
-  const plannedEndMs =
-    timedCues.length > 0
-      ? timedCues[timedCues.length - 1].calculated_start_ms +
-        timedCues[timedCues.length - 1].duration_ms
-      : 0
+  const plannedEndMs = computePlannedEndMs(timedCues)
 
   const selectableIds = useMemo(() => layout.docOrder.map((c) => c.id), [layout])
   const canUngroup = useMemo(
@@ -744,6 +812,7 @@ export function RundownEditor({
       duration_mode: 'manual',
       scripts: [],
       not_final: false,
+      hidden: false,
       background_color: null,
       locked: false,
       created_at: new Date().toISOString(),
@@ -809,6 +878,7 @@ export function RundownEditor({
       duration_mode: 'manual',
       scripts: [],
       not_final: false,
+      hidden: false,
       background_color: null,
       locked: false,
       created_at: new Date().toISOString(),
@@ -985,6 +1055,87 @@ export function RundownEditor({
       })
     }
   }, [rundown.id, refreshCues, history.push])
+  // --- Hide / unhide ---
+  // The running cue (or a group containing it) can't be hidden.
+  const activeCueIdRef = useRef<string | null>(null)
+  activeCueIdRef.current = effectiveLive.isLive ? effectiveLive.activeCueId : null
+  const hideBlockedReason = useCallback((ids: string[]): string | null => {
+    const active = activeCueIdRef.current
+    if (!active) return null
+    const activeCue = cuesRef.current.find((c) => c.id === active)
+    const blocked = ids.some((id) => id === active || (activeCue?.group_id && activeCue.group_id === id))
+    return blocked ? "The cue that's running can't be hidden — move on to another cue first" : null
+  }, [])
+
+  // Hide state from other sessions (DB is the source of truth; this saves a reload).
+  const notifyHidden = useHiddenCueSync(rundown.id, (ids, hidden) => {
+    const set = new Set(ids)
+    setCues((prev) => prev.map((c) => (set.has(c.id) ? { ...c, hidden } : c)))
+  })
+
+  const applyHidden = useCallback(async (ids: string[], hidden: boolean) => {
+    if (hidden) {
+      const reason = hideBlockedReason(ids)
+      if (reason) { toast.error(reason); return }
+    }
+    const set = new Set(ids)
+    setCues((prev) => prev.map((c) => (set.has(c.id) ? { ...c, hidden } : c)))
+    const r = await trackSave(actions.setCuesHidden(ids, hidden))
+    if (r?.error) { toast.error(r.error); await refreshCues(); return }
+    notifyHidden(ids, hidden)
+  }, [actions, trackSave, refreshCues, notifyHidden, hideBlockedReason])
+
+  /** Hide or unhide cues/groups (undoable). Only cues whose own flag changes
+   *  are touched, so undo restores exactly the previous state. */
+  const handleSetHidden = useCallback((ids: string[], hidden: boolean) => {
+    const targets = ids.filter((id) => {
+      const c = cuesRef.current.find((x) => x.id === id)
+      return c && !!c.hidden !== hidden
+    })
+    if (targets.length === 0) return
+    if (hidden) {
+      const reason = hideBlockedReason(targets)
+      if (reason) { toast.error(reason); return }
+    }
+    void applyHidden(targets, hidden)
+    const first = cuesRef.current.find((c) => c.id === targets[0])
+    const noun = targets.length > 1
+      ? `${targets.length} cues`
+      : first?.cue_type === 'heading' ? 'group' : 'cue'
+    history.push({
+      label: `${hidden ? 'Hide' : 'Unhide'} ${noun}`,
+      undo: () => applyHidden(targets, !hidden),
+      redo: () => applyHidden(targets, hidden),
+    })
+  }, [applyHidden, hideBlockedReason, history.push])
+  const handleHideOne = useCallback((id: string) => handleSetHidden([id], true), [handleSetHidden])
+  const handleUnhideOne = useCallback((id: string) => handleSetHidden([id], false), [handleSetHidden])
+  // One undo step for everything.
+  const handleUnhideAll = useCallback(() => {
+    handleSetHidden(cuesRef.current.filter((c) => c.hidden).map((c) => c.id), false)
+  }, [handleSetHidden])
+
+  // Jump to a hidden cue from the list: a cue inside a hidden group is folded
+  // into the group's row, so go there; reveal it if hidden rows are off.
+  const handleRevealHidden = useCallback((id: string) => {
+    const byId = new Map(cuesRef.current.map((c) => [c.id, c]))
+    const cue = byId.get(id)
+    if (!cue) return
+    const group = cue.group_id ? byId.get(cue.group_id) : undefined
+    const target = group?.hidden ? group.id : id
+    setRevealedIds((prev) => (prev.has(target) ? prev : new Set(prev).add(target)))
+    if (group && !group.hidden) {
+      setCollapsedGroups((prev) => {
+        if (!prev.has(group.id)) return prev
+        const next = new Set(prev)
+        next.delete(group.id)
+        return next
+      })
+    }
+    setFilters((prev) => (hasActiveFilters(prev) ? emptyFilters() : prev))
+    setTimeout(() => handleSearchSelect(target), 60)
+  }, [handleSearchSelect])
+
   const handleUpdateCue = useCallback((id: string, updates: Partial<Cue>) => {
     setCues((prev) => prev.map((c) => (c.id === id ? { ...c, ...updates } : c)))
   }, [])
@@ -1263,10 +1414,17 @@ export function RundownEditor({
 
   // What SortableContext/JSX should actually render — visibleOrderIds() stays
   // unfiltered so drag-reorder math keeps operating on the true document order.
-  const renderableIds = useMemo(
-    () => visibleOrderIds().filter((id) => visibility.cueIds.has(id) || visibility.headingIds.has(id)),
-    [visibleOrderIds, visibility]
-  )
+  // Children of a hidden group are folded into the group's hidden row.
+  const renderableIds = useMemo(() => {
+    const byId = new Map(cues.map((c) => [c.id, c]))
+    return visibleOrderIds().filter((id) => {
+      if (!visibility.cueIds.has(id) && !visibility.headingIds.has(id)) return false
+      const gid = byId.get(id)?.group_id
+      return !(gid && byId.get(gid)?.hidden)
+    })
+  }, [visibleOrderIds, visibility, cues])
+  // Keyboard grid navigation skips hidden rows (they have no editable cells).
+  const navIds = useMemo(() => renderableIds.filter((id) => !hiddenIds.has(id)), [renderableIds, hiddenIds])
 
   // Brief confirm flash on a grid cell after an imperative fill (repeat value /
   // paste). Applied after a frame so the value's own re-render doesn't wipe it.
@@ -1485,7 +1643,7 @@ export function RundownEditor({
     visibleColumns,
     titleIndex,
     privateNotesIndex,
-    renderableIds,
+    renderableIds: navIds,
     collapsedGroups,
     setCollapsedGroups,
     onAddCueBelow: (id) => handleAddCueAt(id, 'below'),
@@ -1498,6 +1656,31 @@ export function RundownEditor({
       return true
     },
   })
+
+  // ⌥/Alt+H — hide/unhide the selected cues, else the focused row. Toggles:
+  // when every target is already hidden it unhides, otherwise it hides.
+  const hideShortcutRef = useRef<() => void>(() => {})
+  hideShortcutRef.current = () => {
+    const ids = selectedIds.size > 0
+      ? [...selectedIds]
+      : gridNav.focusedCell ? [gridNav.focusedCell.cueId] : []
+    if (ids.length === 0) return
+    const allHidden = ids.every((id) => cuesRef.current.find((c) => c.id === id)?.hidden)
+    handleSetHidden(ids, !allHidden)
+  }
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (!e.altKey || e.metaKey || e.ctrlKey || e.code !== 'KeyH') return
+      const el = e.target as HTMLElement | null
+      const tag = el?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el?.isContentEditable) return
+      e.preventDefault()
+      if (e.repeat) return
+      hideShortcutRef.current()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [])
 
   // Imperatively highlight the rectangular cell selection (avoids threading the
   // range through every CueRow). Reapplied whenever the selection changes. While
@@ -1700,13 +1883,33 @@ export function RundownEditor({
     })
   }
 
-  function groupAggregate(children: Cue[]) {
+  function groupAggregate(allChildren: Cue[]) {
+    const children = allChildren.filter((c) => !hiddenIds.has(c.id))
     const timed = children.map((c) => timedMap[c.id]).filter(Boolean) as CueTimingOutput[]
     const durationMs = children.reduce((s, c) => s + c.duration_ms, 0)
     const startMs = timed.length ? timed[0].calculated_start_ms : 0
     const last = timed[timed.length - 1]
     const endMs = last ? last.calculated_start_ms + last.duration_ms : startMs
-    return { durationMs, startMs, endMs, count: children.length }
+    return { durationMs, startMs, endMs, count: allChildren.length }
+  }
+
+  function renderHiddenRow(cue: CueTimingOutput, rawNumber: string, depth: number, groupColor?: string | null) {
+    return (
+      <HiddenCueRow
+        key={getRenderKey(cue.id)}
+        id={cue.id}
+        title={cue.title}
+        displayNumber={formatCueNumber(rawNumber, rundownSettings.cue_number_prefix, rundownSettings.cue_number_start, rundownSettings.cue_number_digits)}
+        durationMs={cue.duration_ms}
+        depth={depth}
+        groupColor={groupColor}
+        rowWidth={rowWidth}
+        selected={selectedIds.has(cue.id)}
+        onSelect={handleSelect}
+        onUnhide={handleUnhideOne}
+        onDelete={handleDeleteCue}
+      />
+    )
   }
 
   function renderCueRow(
@@ -1782,6 +1985,8 @@ export function RundownEditor({
         focusTitle={cue.id === focusCueId}
         selectTitleOnFocus={focusSelectAll && cue.id === focusCueId}
         ruleResult={ruleResults.get(cue.id)}
+        onHide={handleHideOne}
+        hideDisabledReason={hideBlockedReason([cue.id])}
       />
     )
   }
@@ -1847,6 +2052,15 @@ export function RundownEditor({
           cells={cells}
           filters={filters}
           onFiltersChange={setFilters}
+          hiddenMenu={{
+            count: hiddenCount,
+            entries: hiddenEntries,
+            showHidden,
+            onShowHiddenChange: changeShowHidden,
+            onUnhide: handleUnhideOne,
+            onUnhideAll: handleUnhideAll,
+            onReveal: handleRevealHidden,
+          }}
           canUndo={history.canUndo}
           canRedo={history.canRedo}
           undoLabel={history.undoLabel}
@@ -1912,6 +2126,9 @@ export function RundownEditor({
                 onBulkSetNotFinal={handleBulkSetNotFinal}
                 onDelete={handleBatchDelete}
                 onClear={handleClearSelection}
+                allHidden={[...selectedIds].every((id) => cues.find((c) => c.id === id)?.hidden)}
+                onSetHidden={(hidden) => handleSetHidden([...selectedIds], hidden)}
+                hideDisabledReason={hideBlockedReason([...selectedIds])}
               />
             </div>
           )}
@@ -1986,20 +2203,45 @@ export function RundownEditor({
               <SortableContext items={renderableIds} strategy={verticalListSortingStrategy}>
                 {layout.items.map((item) => {
                   if (item.type === 'group') {
+                    const groupNumber = formatCueNumber(item.number, rundownSettings.cue_number_prefix, rundownSettings.cue_number_start, rundownSettings.cue_number_digits)
+                    // Hidden group/heading: one slim row standing in for the
+                    // heading and all its cues (or nothing when hidden rows are off).
+                    if (item.heading.hidden) {
+                      if (!(showHiddenRows || isRevealed(item.heading.id)) || (filtersActive && !visibility.headingIds.has(item.heading.id))) return null
+                      const own = item.children.filter((ch) => !ch.hidden)
+                      return (
+                        <HiddenCueRow
+                          key={getRenderKey(item.heading.id)}
+                          id={item.heading.id}
+                          title={item.heading.title}
+                          displayNumber={groupNumber}
+                          durationMs={own.reduce((sum, ch) => sum + ch.duration_ms, 0)}
+                          depth={0}
+                          kind={item.children.length > 0 ? 'group' : 'heading'}
+                          childCount={item.children.length}
+                          rowWidth={rowWidth}
+                          selected={selectedIds.has(item.heading.id)}
+                          onSelect={handleSelect}
+                          onUnhide={handleUnhideOne}
+                          onDelete={handleDeleteGroup}
+                        />
+                      )
+                    }
                     const collapsed = collapsedGroups.has(item.heading.id)
-                    const headingVisible = visibility.headingIds.has(item.heading.id)
-                    const visibleChildren = filtersActive
-                      ? item.children.filter((ch) => visibility.cueIds.has(ch.id))
-                      : item.children
+                    const allChildrenHidden = item.children.length > 0 && item.children.every((ch) => hiddenIds.has(ch.id))
+                    // In the show a group with nothing left to run disappears too.
+                    if (allChildrenHidden && effectiveLive.isLive) return null
+                    const headingVisible = visibility.headingIds.has(item.heading.id) || (allChildrenHidden && !filtersActive)
+                    const visibleChildren = item.children.filter((ch) => visibility.cueIds.has(ch.id))
                     if (!headingVisible && visibleChildren.length === 0) return null
                     return (
                       <Fragment key={getRenderKey(item.heading.id)}>
                         {headingVisible && (
                           <GroupHeaderRow
                             heading={item.heading}
-                            number={formatCueNumber(item.number, rundownSettings.cue_number_prefix, rundownSettings.cue_number_start, rundownSettings.cue_number_digits)}
+                            number={groupNumber}
                             rundownId={rundown.id}
-                            aggregate={groupAggregate(visibleChildren)}
+                            aggregate={groupAggregate(item.children.filter((ch) => !filtersActive || visibility.cueIds.has(ch.id)))}
                             collapsed={collapsed}
                             selected={selectedIds.has(item.heading.id)}
                             rowWidth={rowWidth}
@@ -2015,21 +2257,29 @@ export function RundownEditor({
                             focused={gridNav.focusedCell?.cueId === item.heading.id}
                             onCellFocus={gridNav.focusCell}
                             ruleResult={ruleResults.get(item.heading.id)}
+                            dimmed={allChildrenHidden}
+                            onHide={handleHideOne}
+                            hideDisabledReason={hideBlockedReason([item.heading.id])}
                           />
                         )}
                         {(!headingVisible || !collapsed) &&
                           visibleChildren.map((ch) => {
                             const timed = timedMap[ch.id]
-                            return timed
-                              ? renderCueRow(timed, layout.numberOf[ch.id] ?? '', 1, item.heading.background_color, item.heading.title, item.number)
-                              : null
+                            if (!timed) return null
+                            if (hiddenIds.has(ch.id)) {
+                              return renderHiddenRow(timed, layout.numberOf[ch.id] ?? '', 1, item.heading.background_color)
+                            }
+                            return renderCueRow(timed, layout.numberOf[ch.id] ?? '', 1, item.heading.background_color, item.heading.title, item.number)
                           })}
                       </Fragment>
                     )
                   }
                   if (!visibility.cueIds.has(item.cue.id)) return null
                   const timed = timedMap[item.cue.id]
-                  return timed ? renderCueRow(timed, item.number, 0) : null
+                  if (!timed) return null
+                  return hiddenIds.has(item.cue.id)
+                    ? renderHiddenRow(timed, item.number, 0)
+                    : renderCueRow(timed, item.number, 0)
                 })}
               </SortableContext>
             </DndContext>

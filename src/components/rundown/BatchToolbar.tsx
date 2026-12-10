@@ -11,6 +11,8 @@ import {
   PencilLine,
   Trash2,
   X,
+  Eye,
+  EyeOff,
   Loader2,
 } from 'lucide-react'
 import {
@@ -43,6 +45,12 @@ interface BatchToolbarProps {
   onBulkSetNotFinal: (value: boolean) => void
   onDelete: () => void
   onClear: () => void
+  /** Hide/unhide the selection: when every selected cue is already hidden the
+   *  button unhides, otherwise it hides. `hideDisabledReason` greys out Hide
+   *  (e.g. the running cue is selected). */
+  allHidden: boolean
+  onSetHidden: (hidden: boolean) => void
+  hideDisabledReason?: string | null
 }
 
 const ITEM =
@@ -64,6 +72,9 @@ export function BatchToolbar({
   onBulkSetDuration,
   onBulkSetNotFinal,
   onDelete,
+  allHidden,
+  onSetHidden,
+  hideDisabledReason = null,
   onClear,
 }: BatchToolbarProps) {
   const [movePos, setMovePos] = useState('')
@@ -180,6 +191,23 @@ export function BatchToolbar({
           </div>
         </DropdownMenuContent>
       </DropdownMenu>
+
+      {allHidden ? (
+        <button data-testid="batch-unhide" onClick={() => onSetHidden(false)} className={ITEM}>
+          <Eye className="w-[11px] h-[11px]" /> Unhide
+        </button>
+      ) : (
+        <span title={hideDisabledReason ?? 'Hide (⌥H) — keep the cues but skip them in timing and the show'}>
+          <button
+            data-testid="batch-hide"
+            onClick={hideDisabledReason ? undefined : () => onSetHidden(true)}
+            disabled={!!hideDisabledReason}
+            className={cn(ITEM, hideDisabledReason && 'opacity-40 pointer-events-none')}
+          >
+            <EyeOff className="w-[11px] h-[11px]" /> Hide
+          </button>
+        </span>
+      )}
 
       <button
         data-testid="batch-delete"

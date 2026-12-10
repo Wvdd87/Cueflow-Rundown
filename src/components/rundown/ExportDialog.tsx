@@ -1,17 +1,17 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Download, FileDown, FileSpreadsheet, ScrollText } from 'lucide-react'
+import { Download, EyeOff, FileDown, FileSpreadsheet, ScrollText } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DIALOG_CONTENT, DIALOG_HEADER, BTN_PRIMARY, FIELD_LABEL } from './dialogStyles'
 import { cn } from '@/lib/utils'
 
 type ExportFormat = 'pdf' | 'csv'
 
-interface ExportPrefs { format: ExportFormat; includeScripts: boolean }
+interface ExportPrefs { format: ExportFormat; includeScripts: boolean; includeHidden: boolean }
 
 const PREFS_KEY = 'rundown-studio:export-prefs'
-const DEFAULT_PREFS: ExportPrefs = { format: 'pdf', includeScripts: false }
+const DEFAULT_PREFS: ExportPrefs = { format: 'pdf', includeScripts: false, includeHidden: false }
 
 function loadPrefs(): ExportPrefs {
   try {
@@ -20,6 +20,7 @@ function loadPrefs(): ExportPrefs {
     return {
       format: p.format === 'csv' ? 'csv' : 'pdf',
       includeScripts: p.includeScripts === true,
+      includeHidden: p.includeHidden === true,
     }
   } catch {
     return DEFAULT_PREFS
@@ -48,7 +49,11 @@ export function ExportDialog({
 
   function handleExport() {
     try { window.localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)) } catch {}
-    const url = `${baseUrl}/${prefs.format}${prefs.includeScripts ? '?scripts=1' : ''}`
+    const query = new URLSearchParams()
+    if (prefs.includeScripts) query.set('scripts', '1')
+    if (prefs.includeHidden) query.set('hidden', '1')
+    const qs = query.toString()
+    const url = `${baseUrl}/${prefs.format}${qs ? `?${qs}` : ''}`
     // PDF opens in a new tab (as before); CSV downloads in place.
     if (prefs.format === 'pdf') window.open(url, '_blank', 'noopener,noreferrer')
     else window.location.href = url
@@ -108,6 +113,24 @@ export function ExportDialog({
               </span>
               <span className="text-[11px] text-[#7c7e8a]">
                 {prefs.format === 'pdf' ? 'Printed under each cue.' : 'Added as a "Script" column.'}
+              </span>
+            </span>
+          </label>
+
+          <label className="flex items-start gap-2.5 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              data-testid="export-include-hidden"
+              checked={prefs.includeHidden}
+              onChange={(e) => setPrefs((p) => ({ ...p, includeHidden: e.target.checked }))}
+              className="mt-0.5 accent-[#f0a838]"
+            />
+            <span className="flex flex-col">
+              <span className="flex items-center gap-1.5 text-sm text-[#eef0f3]">
+                <EyeOff className="w-3.5 h-3.5 text-[#9ba0ab]" /> Include hidden cues
+              </span>
+              <span className="text-[11px] text-[#7c7e8a]">
+                {prefs.format === 'pdf' ? 'Printed dimmed and marked "Hidden".' : 'Marked in a "Hidden" column.'} Off: left out, numbers keep their gaps.
               </span>
             </span>
           </label>

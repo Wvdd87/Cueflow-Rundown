@@ -13,7 +13,9 @@ export async function GET(
 ) {
   const { token } = await params
   // Script text is opt-in (?scripts=1, set by the Export dialog).
-  const includeScripts = new URL(req.url).searchParams.get('scripts') === '1'
+  const query = new URL(req.url).searchParams
+  const includeScripts = query.get('scripts') === '1'
+  const includeHidden = query.get('hidden') === '1'
   const supabase = await createClient()
 
   type RpcResult = Promise<{ data: unknown; error: unknown }>
@@ -31,7 +33,7 @@ export async function GET(
     mentions: Mention[]
   }
 
-  const rows = buildExportRows(payload.columns, payload.cues, payload.cells, payload.variables, payload.mentions, { includeScripts })
+  const rows = buildExportRows(payload.columns, payload.cues, payload.cells, payload.variables, payload.mentions, { includeScripts, includeHidden })
   const buffer = await renderToBuffer(
     createElement(RundownPdf, {
       title: payload.rundown.name,

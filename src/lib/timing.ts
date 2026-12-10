@@ -1,4 +1,5 @@
 import type { Cue } from './supabase/types'
+import { effectiveHiddenIds } from './hiddenCues'
 
 export type StartType = 'soft' | 'hard'
 
@@ -7,6 +8,8 @@ export type CueTimingInput = Cue
 export interface CueTimingOutput extends Cue {
   calculated_start_ms: number
   gap_ms: number // positive=gap (ok), negative=overlap (problem)
+  /** Hidden itself or via a hidden group — excluded from the cascade. */
+  is_hidden: boolean
 }
 
 /** Parse "HH:MM:SS" to ms from midnight */
@@ -132,8 +135,12 @@ export function parseClockInput(raw: string): number | null {
   return parseDurationInput(s)
 }
 
-/** Cascade-calculate start times for all cues in order */
+/** Cascade-calculate start times for all cues in order.
+ *  Hidden cues (see effectiveHiddenIds) are skipped by the cascade: they get
+ *  the start they *would* have (the current cursor) for display, add no time,
+ *  and their hard start is ignored — the stored value is kept for unhiding. */
 export function calculateTimings(cues: CueTimingInput[]): CueTimingOutput[] {
+  const hidden = effectiveHiddenIds(cues)
   const result: CueTimingOutput[] = []
   let cursor = 0
   // The first real cue is the show anchor — it has no predecessor to measure a
@@ -142,19 +149,32 @@ export function calculateTimings(cues: CueTimingInput[]): CueTimingOutput[] {
   let anchored = false
 
   for (const cue of cues) {
+    if (hidden.has(cue.id)) {
+      result.push({ ...cue, calculated_start_ms: cursor, gap_ms: 0, is_hidden: true })
+      continue
+    }
     if (cue.start_type === 'hard' && cue.start_time_override) {
       const hardMs = parseTimeToMs(cue.start_time_override)
       const gap_ms = anchored ? hardMs - cursor : 0
       cursor = hardMs + cue.duration_ms
-      result.push({ ...cue, calculated_start_ms: hardMs, gap_ms })
+      result.push({ ...cue, calculated_start_ms: hardMs, gap_ms, is_hidden: false })
     } else {
-      result.push({ ...cue, calculated_start_ms: cursor, gap_ms: 0 })
+      result.push({ ...cue, calculated_start_ms: cursor, gap_ms: 0, is_hidden: false })
       cursor += cue.duration_ms
     }
     if (cue.cue_type !== 'heading') anchored = true
   }
 
   return result
+}
+
+/** End of the show: where the last visible cue finishes (0 when empty). */
+export function plannedEndMs(timed: CueTimingOutput[]): number {
+  for (let i = timed.length - 1; i >= 0; i--) {
+    const t = timed[i]
+    if (!t.is_hidden) return t.calculated_start_ms + t.duration_ms
+  }
+  return 0
 }
 
 export function formatGap(ms: number): string {

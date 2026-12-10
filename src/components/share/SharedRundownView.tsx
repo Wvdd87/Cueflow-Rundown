@@ -3,8 +3,9 @@
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import Image from 'next/image'
-import { buildCueLayout, formatCueNumber } from '@/components/rundown/cueTree'
-import { useLiveSubscription, type LiveSyncState } from '@/components/rundown/liveSync'
+import { buildCueLayout, formatCueNumber, type CueRowItem } from '@/components/rundown/cueTree'
+import { useLiveSubscription, useHiddenCueSync, type LiveSyncState } from '@/components/rundown/liveSync'
+import { effectiveHiddenIds } from '@/lib/hiddenCues'
 import { useFollowLiveCue } from '@/components/rundown/useFollowLiveCue'
 import {
   calculateTimings,
@@ -91,7 +92,20 @@ export function SharedRundownView({
   token: string
   initialPrivateNotes?: Record<string, string>
 }) {
-  const { rundown, columns = [], cues = [], cells = [], variables = [], mentions = [] } = data
+  const { rundown, columns = [], cues: loadedCues = [], cells = [], variables = [], mentions = [] } = data
+  // Hide/unhide made by editors while this page is open (pushed over realtime).
+  const [hiddenOverride, setHiddenOverride] = useState<Record<string, boolean>>({})
+  useHiddenCueSync(rundown.id, (ids, hidden) => {
+    setHiddenOverride((prev) => {
+      const next = { ...prev }
+      for (const id of ids) next[id] = hidden
+      return next
+    })
+  })
+  const cues = useMemo(
+    () => loadedCues.map((c) => (c.id in hiddenOverride ? { ...c, hidden: hiddenOverride[c.id] } : c)),
+    [loadedCues, hiddenOverride]
+  )
   // Script text is opt-in per link; the server also blanks scripts when off.
   const showScripts = !!data.share?.show_scripts
   const live = useLiveSubscription(rundown.id)
@@ -184,11 +198,26 @@ export function SharedRundownView({
     () => Object.fromEntries(cells.map((c) => [`${c.cue_id}:${c.column_id}`, c.content ?? ''])),
     [cells]
   )
+  // Numbers come from the full layout (hidden cues keep theirs — gaps are
+  // expected), but viewers never see hidden cues: they, hidden groups and
+  // groups with nothing left in them are dropped from what renders.
   const layout = useMemo(() => buildCueLayout(cues), [cues])
   const timedMap = useMemo(() => {
     const timed = calculateTimings(layout.docOrder)
     return Object.fromEntries(timed.map((t) => [t.id, t])) as Record<string, CueTimingOutput>
   }, [layout])
+  const visibleItems = useMemo(() => {
+    const hidden = effectiveHiddenIds(cues)
+    return layout.items.flatMap((item): CueRowItem[] => {
+      if (item.type === 'group') {
+        if (hidden.has(item.heading.id)) return []
+        const children = item.children.filter((c) => !hidden.has(c.id))
+        if (item.children.length > 0 && children.length === 0) return []
+        return [{ ...item, children }]
+      }
+      return hidden.has(item.cue.id) ? [] : [item]
+    })
+  }, [layout, cues])
 
   const visibleColumns = useMemo(
     () => localOrder
@@ -213,7 +242,7 @@ export function SharedRundownView({
   // Search index
   const searchCues = useMemo<SearchCue[]>(() => {
     const out: SearchCue[] = []
-    for (const item of layout.items) {
+    for (const item of visibleItems) {
       if (item.type === 'group') {
         out.push({ id: item.heading.id, displayNumber: fmtNum(item.number, rundown), title: stripHtml(item.heading.title), cue_type: 'heading' })
         for (const ch of item.children) out.push({ id: ch.id, displayNumber: fmtNum(layout.numberOf[ch.id] ?? '', rundown), title: stripHtml(ch.title), cue_type: 'cue' })
@@ -222,7 +251,7 @@ export function SharedRundownView({
       }
     }
     return out
-  }, [layout, rundown])
+  }, [visibleItems, layout, rundown])
 
   const { pause: pauseFollowing, scrollRowToTop } = follow
   const scrollToCue = useCallback((cueId: string) => {
@@ -419,7 +448,7 @@ export function SharedRundownView({
 
           {/* Rows */}
           <div className="py-3">
-            {layout.items.map((item) => {
+            {visibleItems.map((item) => {
               if (item.type === 'group') {
                 const isCollapsed = collapsed.has(item.heading.id)
                 const dur = item.children.reduce((s, c) => s + c.duration_ms, 0)

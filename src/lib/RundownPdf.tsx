@@ -166,6 +166,16 @@ const styles = StyleSheet.create({
   arrowLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', marginBottom: 1 },
   arrow: { marginHorizontal: 2.5 },
 
+  // Hidden cues (only printed when "Include hidden cues" is on).
+  hiddenRow: { opacity: 0.45 },
+  hiddenTag: {
+    fontSize: 5.5,
+    fontFamily: 'Helvetica-Bold',
+    letterSpacing: 0.6,
+    color: '#71717a',
+    marginBottom: 1.5,
+  },
+
   footer: {
     position: 'absolute',
     bottom: 14,
@@ -427,7 +437,7 @@ export function RundownPdf({
   const colIndexes = columns
     .map((_, i) => i)
     .filter((i) => visible.some((r) => !r.isGroup && r.cells[i]?.trim()))
-  const cueCount = visible.filter((r) => !r.isGroup).length
+  const cueCount = visible.filter((r) => !r.isGroup && !r.isHidden).length
   const noHyphen = (w: string) => [w]
 
   return (
@@ -458,7 +468,7 @@ export function RundownPdf({
             return (
               <View
                 key={i}
-                style={[styles.section, { borderLeftColor: r.color ?? NEUTRAL_BORDER }]}
+                style={[styles.section, { borderLeftColor: r.color ?? NEUTRAL_BORDER }, ...(r.isHidden ? [styles.hiddenRow] : [])]}
                 wrap={false}
                 minPresenceAhead={44}
               >
@@ -469,7 +479,9 @@ export function RundownPdf({
                     <Text style={styles.sectionDur}>{r.duration}</Text>
                   </>
                 ) : null}
-                <Text style={styles.sectionTitle} hyphenationCallback={noHyphen}>{r.title}</Text>
+                <Text style={styles.sectionTitle} hyphenationCallback={noHyphen}>
+                  {r.isHidden ? 'HIDDEN · ' : ''}{r.title}
+                </Text>
               </View>
             )
           }
@@ -483,12 +495,13 @@ export function RundownPdf({
           // pages (unless the script alone is too long to ever fit).
           const keepTogether = !hasScript || estimateScriptHeight(r) < KEEP_TOGETHER_MAX
           return (
-            <View key={i} style={styles.rowRule} wrap={!keepTogether}>
+            <View key={i} style={r.isHidden ? [styles.rowRule, styles.hiddenRow] : styles.rowRule} wrap={!keepTogether}>
               <View style={rowStyle} wrap={false} minPresenceAhead={hasScript ? 24 : 0}>
                 <Text style={numStyle}>{r.number}</Text>
                 <Text style={[styles.time, ...pad]}>{r.start}</Text>
                 <Text style={[styles.dur, ...pad]}>{r.duration}</Text>
                 <View style={[styles.titleCol, ...pad]}>
+                  {r.isHidden ? <Text style={styles.hiddenTag}>HIDDEN</Text> : null}
                   <RichText lines={r.titleRich} baseBold={!r.isChild} noHyphen />
                   {r.subtitleRich.length ? (
                     <RichText lines={r.subtitleRich} textStyle={styles.sub} noHyphen />
