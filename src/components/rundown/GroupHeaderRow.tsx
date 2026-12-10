@@ -24,7 +24,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { formatMsToTimeDisplay } from '@/lib/timing'
 import { inlineHtml } from '@/lib/utils'
-import { CF, CUE_COLORS, textOn } from './layout'
+import { CF, CUE_COLORS, textOn, BAND_CONTENT_STYLE } from './layout'
 import type { Cue } from '@/lib/supabase/types'
 import type { TimeDisplay } from '@/lib/timing'
 import type { RuleRowResult } from '@/lib/rules'
@@ -260,6 +260,8 @@ export function GroupHeaderRow({
         className="flex-1 min-w-0 flex items-center"
         style={{ background: bandBg, border: `1px solid ${bandBorder}`, paddingRight: 14 }}
       >
+        {/* Content pinned to the visible width — the band colour spans the grid. */}
+        <div className="flex items-center" data-testid="band-content" style={BAND_CONTENT_STYLE}>
         {/* Number — fixed box aligned with the cue-number column */}
         <div className="shrink-0 flex items-center justify-center" style={{ width: CF.num }}>
           {isGroup ? (
@@ -344,6 +346,7 @@ export function GroupHeaderRow({
             {collapsed ? <ChevronRight className="w-[18px] h-[18px]" /> : <ChevronDown className="w-[18px] h-[18px]" />}
           </button>
         )}
+        </div>
       </div>
     </div>
   )

@@ -1,3 +1,5 @@
+import type { CSSProperties } from 'react'
+
 // ── CueFlow block-model geometry ──
 // Shared so cue rows, column headers, group/heading bands stay pixel-aligned.
 // Each row is: [ control gutter (c1, no tile) ] gap [ tiles … ] with ROW_PAD
@@ -17,6 +19,40 @@ export const CF = {
 } as const
 
 export const TITLE_COL_WIDTH = 260
+
+// ── Full-width rows (script drawers, group/heading bands) ──
+// The rundown scroll container ([data-cue-scroll]) is an inline-size query
+// container (globals.css), so 100cqw = its visible width. These rows stick to
+// the left edge and never grow past what's on screen, so their text wraps
+// inside the window instead of scrolling away with the columns.
+/** Gap kept between full-width row content and the window's right edge. */
+export const FULL_ROW_RIGHT_PAD = 16
+/** Where a band's content starts: past the row padding and control gutter. */
+export const BAND_CONTENT_LEFT = CF.rowPad + CF.c1 + CF.gap
+
+/** Sticky boxes can't travel past their parent row, but the grid scrolls a little
+ *  further than the rows are wide (the header's trailing "Columns" button). A
+ *  negative right margin shrinks the margin box sticky clamps against, without
+ *  affecting layout, so the box stays pinned all the way to the far right. */
+const STICKY_TRAVEL = '-100cqw'
+
+/** A row that spans the visible width (capped at the grid's own width) and
+ *  stays in place while the grid scrolls horizontally. */
+export function visibleRowStyle(rowWidth: number): CSSProperties {
+  return { position: 'sticky', left: 0, width: `min(${rowWidth}px, 100cqw)`, boxSizing: 'border-box', marginRight: STICKY_TRAVEL }
+}
+
+/** Inner content of a group/heading band: pinned at the band's left edge and
+ *  clipped to the visible width, so the title, timing and collapse chevron
+ *  stay on screen. The band background itself still spans the full grid. */
+export const BAND_CONTENT_STYLE: CSSProperties = {
+  position: 'sticky',
+  left: BAND_CONTENT_LEFT + 1, // + the band's 1px border, so it doesn't nudge on first scroll
+  width: `min(100%, calc(100cqw - ${BAND_CONTENT_LEFT + FULL_ROW_RIGHT_PAD}px))`,
+  alignSelf: 'stretch',
+  flexShrink: 0,
+  marginRight: STICKY_TRAVEL,
+}
 export const PRIVATE_NOTES_WIDTH = CF.pn
 // Sentinel ids used in the column DnD to represent virtual columns.
 export const PRIVATE_NOTES_ID = '__private-notes__'

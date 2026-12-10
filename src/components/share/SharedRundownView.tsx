@@ -14,7 +14,7 @@ import {
   type CueTimingOutput,
 } from '@/lib/timing'
 import { resolveVariablesHtml, resolveMentionsHtml, parseDropdownValues } from '@/lib/cellHtml'
-import { CF, TITLE_COL_ID, textOn } from '@/components/rundown/layout'
+import { CF, TITLE_COL_ID, textOn, visibleRowStyle, BAND_CONTENT_STYLE, FULL_ROW_RIGHT_PAD } from '@/components/rundown/layout'
 import { RichNoteCell } from '@/components/rundown/RichNoteCell'
 import { RundownSearch, type SearchCue } from '@/components/rundown/RundownSearch'
 import { StatusBadge } from '@/components/StatusBadge'
@@ -701,8 +701,8 @@ function ShareScripts({ scripts, indent, width }: { scripts: Cue['scripts']; ind
   return (
     <div
       data-testid="share-scripts"
-      className="flex flex-col gap-1.5"
-      style={{ width, boxSizing: 'border-box', paddingLeft: indent, paddingRight: 14, marginTop: 2 }}
+      className="flex flex-col gap-1.5 [&>*]:max-w-[var(--script-max-width)]"
+      style={{ ...visibleRowStyle(width), paddingLeft: indent, paddingRight: FULL_ROW_RIGHT_PAD, marginTop: 2 }}
     >
       {blocks.map((b) => (
         <div key={b.id} className="bg-[#111116] border border-[#1d1d24]">
@@ -776,6 +776,7 @@ function ShareGroupHeader({
     <div className="flex items-stretch" data-cue-id={heading.id} style={{ width: rowWidth, minHeight: CF.minRowH, marginTop: isGroup ? 18 : 30, marginBottom: CF.gap, gap: CF.gap, padding: `0 ${CF.rowPad}px` }}>
       <div className="shrink-0" style={{ width: CF.c1 }} />
       <div className="flex-1 min-w-0 flex items-center" style={{ background: bandBg, border: `1px solid ${bandBorder}`, paddingRight: 14 }}>
+        <div className="flex items-center" style={BAND_CONTENT_STYLE}>
         <div className="shrink-0 flex items-center justify-center" style={{ width: CF.num }}>
           <span className="font-mono text-sm font-bold" style={{ color: heading.background_color ? ct.mid : (isGroup ? '#9ba0ab' : '#7c7e8a') }}>{number}</span>
         </div>
@@ -804,6 +805,7 @@ function ShareGroupHeader({
             {collapsed ? <ChevronRight className="w-[18px] h-[18px]" /> : <ChevronDown className="w-[18px] h-[18px]" />}
           </button>
         )}
+        </div>
       </div>
     </div>
   )

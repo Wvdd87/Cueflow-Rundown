@@ -10,6 +10,7 @@ import { HeadingSize } from './HeadingSize'
 import { BubbleTipTapToolbar } from './RichTextCell'
 import { wordCount, scriptCollapsedPreview, type ScriptBlock } from '@/lib/scripts'
 import { stripPastedColor } from '@/lib/pasteSanitize'
+import { visibleRowStyle, FULL_ROW_RIGHT_PAD } from './layout'
 
 const LABEL = 'font-cond text-[9px] font-bold uppercase tracking-[0.16em] text-[#5a5c66]'
 
@@ -17,8 +18,8 @@ interface ScriptDrawerProps {
   scripts: ScriptBlock[]
   focusScriptId?: string | null
   indent: number
-  /** Total row content width (px) — pins the drawer to the row above it so long
-   *  unwrapped text can't inflate the horizontal-scroll container's intrinsic width. */
+  /** Total row content width (px). The drawer is never wider than this nor than
+   *  the visible scroll area, and stays put when the grid scrolls sideways. */
   width: number
   onChange: (scripts: ScriptBlock[]) => void
   onDelete: (scriptId: string) => void
@@ -44,8 +45,9 @@ export function ScriptDrawer({
       // Marks this subtree as the 'script' keyboard context: grid shortcuts
       // (Space/Enter/arrows/⌘V) are suspended while focus is in here.
       data-focus-context="script"
-      className="flex flex-col gap-1.5"
-      style={{ width, boxSizing: 'border-box', paddingLeft: indent, paddingRight: 14, marginTop: -2, marginBottom: 6 }}
+      data-testid="script-drawer"
+      className="flex flex-col gap-1.5 [&>*]:max-w-[var(--script-max-width)]"
+      style={{ ...visibleRowStyle(width), paddingLeft: indent, paddingRight: FULL_ROW_RIGHT_PAD, marginTop: -2, marginBottom: 6 }}
     >
       {scripts.map((block) =>
         block.collapsed ? (
