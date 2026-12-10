@@ -824,7 +824,6 @@ export function CueRow({
         scripts={cue.scripts}
         focusScriptId={focusScriptId}
         indent={labelIndent}
-        width={rowWidth}
         onChange={(scripts) => onScriptsChange(cue.id, scripts)}
         onDelete={(scriptId) => onDeleteScript(cue.id, scriptId)}
         onToggleCollapsed={(scriptId) => onToggleScriptCollapsed(cue.id, scriptId)}

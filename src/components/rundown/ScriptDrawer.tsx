@@ -18,20 +18,17 @@ interface ScriptDrawerProps {
   scripts: ScriptBlock[]
   focusScriptId?: string | null
   indent: number
-  /** Total row content width (px). The drawer is never wider than this nor than
-   *  the visible scroll area, and stays put when the grid scrolls sideways. */
-  width: number
   onChange: (scripts: ScriptBlock[]) => void
   onDelete: (scriptId: string) => void
   onToggleCollapsed: (scriptId: string) => void
 }
 
-/** Full-width drawer of script/talent-text blocks, rendered below a cue's main row. */
+/** Drawer of script/talent-text blocks below a cue's main row. Spans the visible
+ *  width of the scroll container and stays put when the grid scrolls sideways. */
 export function ScriptDrawer({
   scripts,
   focusScriptId,
   indent,
-  width,
   onChange,
   onDelete,
   onToggleCollapsed,
@@ -46,8 +43,8 @@ export function ScriptDrawer({
       // (Space/Enter/arrows/⌘V) are suspended while focus is in here.
       data-focus-context="script"
       data-testid="script-drawer"
-      className="flex flex-col gap-1.5 [&>*]:max-w-[var(--script-max-width)]"
-      style={{ ...visibleRowStyle(width), paddingLeft: indent, paddingRight: FULL_ROW_RIGHT_PAD, marginTop: -2, marginBottom: 6 }}
+      className="flex flex-col gap-1.5"
+      style={{ ...visibleRowStyle(), paddingLeft: indent, paddingRight: FULL_ROW_RIGHT_PAD, marginTop: -2, marginBottom: 6 }}
     >
       {scripts.map((block) =>
         block.collapsed ? (

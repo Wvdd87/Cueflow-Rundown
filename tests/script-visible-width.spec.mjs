@@ -1,6 +1,6 @@
 // Script drawers and group/heading bands are constrained to the visible width
 // of the rundown scroll container: text wraps inside the window, stays put when
-// the grid scrolls sideways, and the script block caps at --script-max-width.
+// the grid scrolls sideways, and script blocks span the full visible width.
 // Run: node tests/script-visible-width.spec.mjs   (dev server on localhost:3000)
 import { chromium } from 'playwright'
 import { readFile } from 'node:fs/promises'
@@ -75,7 +75,7 @@ try {
   console.log('• Narrow window (900px)')
   let m = await measure(owner)
   check(m.overflowX > 800, `grid overflows horizontally (${m.overflowX}px)`)
-  check(m.blockR <= m.visR - 10, `script blocks end inside the window (right ${m.blockR} ≤ ${m.visR - 10})`)
+  check(m.blockR <= m.visR - 10 && m.blockR >= m.visR - 17, `script blocks end at the window edge minus padding (right ${m.blockR}, visible ${m.visR})`)
   check(!m.textOverflow && m.endVisible, 'script text wraps — last word is on screen')
   check(m.delR !== null && m.delR <= m.visR - 10, `delete button inside the window (${m.delR})`)
   check(m.bandR <= m.visR - 10 && m.chevR <= m.visR - 10, `group/heading band content + chevron inside the window (${m.bandR}, ${m.chevR})`)
@@ -114,8 +114,8 @@ try {
   console.log('• Very wide window')
   await owner.setViewportSize({ width: 3200, height: 900 }); await owner.waitForTimeout(300)
   m = await measure(owner)
-  check(m.blockW <= 1101 && m.blockW >= 1090, `script block capped at --script-max-width (${m.blockW}px)`)
-  check(Math.abs(m.blockL - (m.dL + 66)) < 1, 'capped block stays left-aligned with the row text')
+  check(Math.abs(m.blockR - (m.visR - 16)) < 1, `script block reaches the visible right edge minus padding (right ${m.blockR}, visible ${m.visR})`)
+  check(Math.abs(m.blockL - (m.dL + 66)) < 1, 'block stays left-aligned with the row text')
   await owner.screenshot({ path: `${process.env.SHOTS ?? '.'}/sw-wide.png` })
   await owner.setViewportSize({ width: 900, height: 900 }); await owner.waitForTimeout(300)
 

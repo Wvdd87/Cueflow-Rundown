@@ -72,6 +72,22 @@ try {
   await openSettings()
   check(await page.getByTestId('script-size-large').getAttribute('aria-checked') === 'true', 'dialog reopens with Large selected')
 
+  // X-Large 17px — fourth option, same mechanism.
+  const segs = await page.locator('[role="radiogroup"][aria-label="Script text size"] button').evaluateAll((bs) => bs.map((b) => ({ t: b.textContent, top: Math.round(b.getBoundingClientRect().top), h: Math.round(b.getBoundingClientRect().height) })))
+  check(segs.length === 4 && segs[3].t.includes('X-Large') && segs[3].t.includes('17px'), `four options, X-Large 17px last (${segs.map((x) => x.t).join(' / ')})`)
+  check(segs.every((x) => x.top === segs[0].top && x.h === 30), 'segmented control stays on one line')
+  await page.getByTestId('script-size-xlarge').click(); await page.waitForTimeout(100)
+  const pv = await page.getByTestId('script-size-preview').evaluate((el) => { const cs = getComputedStyle(el); return { fs: cs.fontSize, lh: parseFloat(cs.lineHeight) / parseFloat(cs.fontSize) } })
+  check(pv.fs === '17px' && Math.abs(pv.lh - 1.6) < 0.01, `preview updates live to 17px, line-height ratio 1.6 (got ${pv.fs}, ${pv.lh.toFixed(2)})`)
+  if (process.env.SHOTS) await page.locator('[role="dialog"]').screenshot({ path: `${process.env.SHOTS}/settings-xlarge.png` })
+  await page.getByTestId('save-display-btn').click(); await page.waitForTimeout(800)
+  await page.keyboard.press('Escape'); await page.waitForTimeout(300)
+  check((await scriptDisplay()) === '17px', 'Save applies X-Large (17px) to script blocks')
+  await page.reload({ waitUntil: 'networkidle' }); await page.waitForTimeout(1200)
+  check((await scriptDisplay()) === '17px', 'X-Large survives a page reload')
+  await openSettings()
+  check(await page.getByTestId('script-size-xlarge').getAttribute('aria-checked') === 'true', 'dialog reopens with X-Large selected')
+
   console.log(`\nRESULT: ${pass} passed, ${fail} failed`)
 } catch (e) {
   console.log('SCRIPT ERROR:', e.message); fail++

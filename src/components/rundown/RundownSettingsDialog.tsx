@@ -180,7 +180,7 @@ export function RundownSettingsDialog({
                     data-testid={`script-size-${opt.value}`}
                     onClick={() => setScriptSize(opt.value)}
                     className={cn(
-                      'px-3.5 h-[30px] text-xs transition-colors border-r border-[#2e2e38] last:border-r-0',
+                      'px-3 h-[30px] text-xs whitespace-nowrap transition-colors border-r border-[#2e2e38] last:border-r-0',
                       scriptSize === opt.value
                         ? 'bg-[#f0a838]/15 text-[#f0a838]'
                         : 'text-[#9ba0ab] hover:text-[#eef0f3]'

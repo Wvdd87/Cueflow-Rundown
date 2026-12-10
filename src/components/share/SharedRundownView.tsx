@@ -689,20 +689,20 @@ function ShareCueRow({
         </div>
       </div>
 
-      {showScripts && <ShareScripts scripts={cue.scripts ?? []} indent={labelIndent} width={rowWidth} />}
+      {showScripts && <ShareScripts scripts={cue.scripts ?? []} indent={labelIndent} />}
     </div>
   )
 }
 
 /** Read-only script blocks under a cue — mirrors the editor's ScriptDrawer. */
-function ShareScripts({ scripts, indent, width }: { scripts: Cue['scripts']; indent: number; width: number }) {
+function ShareScripts({ scripts, indent }: { scripts: Cue['scripts']; indent: number }) {
   const blocks = scripts.filter((b) => stripHtml(b.content ?? ''))
   if (blocks.length === 0) return null
   return (
     <div
       data-testid="share-scripts"
-      className="flex flex-col gap-1.5 [&>*]:max-w-[var(--script-max-width)]"
-      style={{ ...visibleRowStyle(width), paddingLeft: indent, paddingRight: FULL_ROW_RIGHT_PAD, marginTop: 2 }}
+      className="flex flex-col gap-1.5"
+      style={{ ...visibleRowStyle(), paddingLeft: indent, paddingRight: FULL_ROW_RIGHT_PAD, marginTop: 2 }}
     >
       {blocks.map((b) => (
         <div key={b.id} className="bg-[#111116] border border-[#1d1d24]">

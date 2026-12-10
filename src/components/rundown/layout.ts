@@ -36,10 +36,11 @@ export const BAND_CONTENT_LEFT = CF.rowPad + CF.c1 + CF.gap
  *  affecting layout, so the box stays pinned all the way to the far right. */
 const STICKY_TRAVEL = '-100cqw'
 
-/** A row that spans the visible width (capped at the grid's own width) and
+/** A row that spans exactly the visible width of the scroll container — never
+ *  wider, never shorter, even when the grid is narrower than the window — and
  *  stays in place while the grid scrolls horizontally. */
-export function visibleRowStyle(rowWidth: number): CSSProperties {
-  return { position: 'sticky', left: 0, width: `min(${rowWidth}px, 100cqw)`, boxSizing: 'border-box', marginRight: STICKY_TRAVEL }
+export function visibleRowStyle(): CSSProperties {
+  return { position: 'sticky', left: 0, width: '100cqw', boxSizing: 'border-box', marginRight: STICKY_TRAVEL }
 }
 
 /** Inner content of a group/heading band: pinned at the band's left edge and
