@@ -52,6 +52,7 @@ import { KeyboardShortcutsDialog } from './KeyboardShortcutsDialog'
 import { CellClipboardOverlay } from './CellClipboardOverlay'
 import { buildCueLayout, formatCueNumber } from './cueTree'
 import { CF, totalRowWidth, PRIVATE_NOTES_ID } from './layout'
+import { useFollowLiveCue } from './useFollowLiveCue'
 import { parseDropdownCellValues } from '@/lib/dropdownValues'
 import { DEFAULT_SCRIPT_TEXT_SIZE, SCRIPT_FONT_SIZE_VAR, isScriptTextSize, scriptTextSizePx, type ScriptTextSize } from '@/lib/scriptTextSize'
 import { useLiveShow } from './useLiveShow'
@@ -606,56 +607,20 @@ export function RundownEditor({
     return () => document.removeEventListener('keydown', onKey)
   }, [])
 
-  // ── "Jump to current cue" pill: appears when the operator scrolls the live
-  // cue out of view (to check something elsewhere in the rundown). ───────────
+  // ── Follow the live cue ────────────────────────────────────────────────────
+  // Driven by the synced current cue (effectiveLive), so it works the same for
+  // the show runner, the owner watching a collaborator drive, and collaborators
+  // watching (#69). The runner re-pins on every advance and keeps manual
+  // scrolls in between; anyone just watching pauses following when they
+  // scroll away and resumes from the "Jump to current cue" pill.
   const cueScrollRef = useRef<HTMLDivElement>(null)
   const gridContentRef = useRef<HTMLDivElement>(null)
-  const [showJumpToCurrent, setShowJumpToCurrent] = useState(false)
-
-  const scrollActiveCueToTop = useCallback(() => {
-    const cont = cueScrollRef.current
-    if (!cont || !effectiveLive.activeCueId) return
-    const row = cont.querySelector<HTMLElement>(`[data-cue-id="${effectiveLive.activeCueId}"]`)
-    if (!row) return
-    const cr = cont.getBoundingClientRect()
-    const rr = row.getBoundingClientRect()
-    cont.scrollTo({ top: cont.scrollTop + (rr.top - cr.top) - (CF.headerH + 8), behavior: 'smooth' })
-  }, [effectiveLive.activeCueId])
-
-  // Auto-pin the active cue to the top on every advance while the show is live.
-  // Centralised here (rather than in each CueRow) so it fires reliably for the
-  // owner *and* any collaborator running the show (#69). Manual scrolling
-  // between advances is preserved; the "Jump to current cue" pill re-pins.
-  const prevActiveCueRef = useRef<string | null>(null)
-  useEffect(() => {
-    const id = effectiveLive.isLive ? effectiveLive.activeCueId : null
-    if (id && id !== prevActiveCueRef.current) {
-      // Let the newly-active row render/measure before pinning.
-      const raf = requestAnimationFrame(() => scrollActiveCueToTop())
-      prevActiveCueRef.current = id
-      return () => cancelAnimationFrame(raf)
-    }
-    prevActiveCueRef.current = id
-  }, [effectiveLive.isLive, effectiveLive.activeCueId, scrollActiveCueToTop])
-
-  useEffect(() => {
-    const cont = cueScrollRef.current
-    if (!cont || !effectiveLive.isLive) { setShowJumpToCurrent(false); return }
-    function check() {
-      if (!cont || !effectiveLive.activeCueId) { setShowJumpToCurrent(false); return }
-      const row = cont.querySelector<HTMLElement>(`[data-cue-id="${effectiveLive.activeCueId}"]`)
-      if (!row) { setShowJumpToCurrent(false); return }
-      const cr = cont.getBoundingClientRect()
-      const rr = row.getBoundingClientRect()
-      const top = rr.top - cr.top
-      const bottom = rr.bottom - cr.top
-      // Hidden = fully under the sticky header or fully below the viewport.
-      setShowJumpToCurrent(bottom <= CF.headerH + 2 || top >= cr.height - 2)
-    }
-    cont.addEventListener('scroll', check, { passive: true })
-    check()
-    return () => cont.removeEventListener('scroll', check)
-  }, [effectiveLive.isLive, effectiveLive.activeCueId])
+  const follow = useFollowLiveCue({
+    scrollRef: cueScrollRef,
+    activeCueId: effectiveLive.activeCueId,
+    isLive: effectiveLive.isLive,
+    pauseOnManualScroll: !isShowLeader,
+  })
 
   const firstCueId = liveCues[0]?.id ?? null
   // Auto-start toggle between cues: shown only when the next cue is soft-start.
@@ -2166,9 +2131,10 @@ export function RundownEditor({
         </div>
 
         {/* Jump back to the live cue when it's scrolled out of view */}
-        {effectiveLive.isLive && showJumpToCurrent && (
+        {follow.showJump && (
           <button
-            onClick={scrollActiveCueToTop}
+            data-testid="jump-to-current"
+            onClick={follow.resume}
             className="fixed bottom-[54px] left-1/2 -translate-x-1/2 z-40 inline-flex items-center gap-2 h-9 px-4 font-cond text-[11px] font-bold uppercase tracking-[0.12em] bg-[#f0a838] text-[#06060a] border border-[#f0a838] hover:bg-[#ffba50] shadow-[0_12px_34px_rgba(0,0,0,0.65)] transition-colors"
           >
             <ArrowUpToLine className="w-3.5 h-3.5" /> Jump to current cue

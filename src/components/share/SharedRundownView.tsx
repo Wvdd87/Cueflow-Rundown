@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import Image from 'next/image'
 import { buildCueLayout, formatCueNumber } from '@/components/rundown/cueTree'
 import { useLiveSubscription, type LiveSyncState } from '@/components/rundown/liveSync'
+import { useFollowLiveCue } from '@/components/rundown/useFollowLiveCue'
 import {
   calculateTimings,
   formatMsToTimeDisplay,
@@ -95,7 +96,6 @@ export function SharedRundownView({
   const showScripts = !!data.share?.show_scripts
   const live = useLiveSubscription(rundown.id)
   const scrollRef = useRef<HTMLDivElement>(null)
-  const activeRowRef = useRef<HTMLDivElement>(null)
 
   // ── Per-viewer column state ──────────────────────────────────────────────
   // Start at deterministic defaults (so the first client render matches the
@@ -114,11 +114,16 @@ export function SharedRundownView({
   const [hydrated, setHydrated] = useState(false)
 
   // ── Live follow ("keep the current cue pinned to the top") ─────────────────
-  // Viewers can break away to take notes elsewhere without being yanked back;
-  // following auto-pauses on manual scroll and re-engages from the toggle/pill.
+  // Same hook as the editor: viewers can break away to take notes elsewhere
+  // without being yanked back; following pauses on manual scroll and resumes
+  // from the "Jump to current cue" pill.
   const isLive = live.status === 'running' || live.status === 'paused'
-  const [following, setFollowing] = useState(true)
-  const programmaticScrollRef = useRef(false)
+  const follow = useFollowLiveCue({
+    scrollRef,
+    activeCueId: live.activeCueId,
+    isLive,
+    pauseOnManualScroll: true,
+  })
 
   // Hydrate per-viewer state from localStorage after mount.
   useEffect(() => {
@@ -219,60 +224,17 @@ export function SharedRundownView({
     return out
   }, [layout, rundown])
 
-  // Scroll a row to just below the sticky header. Flags the scroll as
-  // programmatic so the manual-scroll watcher doesn't mistake it for the viewer.
-  const scrollRowToTop = useCallback((el: HTMLElement, behavior: ScrollBehavior = 'smooth') => {
-    const cont = scrollRef.current
-    if (!cont) return
-    const cr = cont.getBoundingClientRect()
-    const rr = el.getBoundingClientRect()
-    programmaticScrollRef.current = true
-    cont.scrollTo({ top: cont.scrollTop + (rr.top - cr.top) - (CF.headerH + 8), behavior })
-    setTimeout(() => { programmaticScrollRef.current = false }, 700)
-  }, [])
-
+  const { pause: pauseFollowing, scrollRowToTop } = follow
   const scrollToCue = useCallback((cueId: string) => {
     const el = scrollRef.current?.querySelector<HTMLElement>(`[data-cue-id="${cueId}"]`)
     if (!el) return
     // Jumping somewhere via search is an explicit "look elsewhere" — stop following.
-    setFollowing(false)
+    pauseFollowing()
     scrollRowToTop(el)
     el.style.transition = 'none'
     el.classList.add('flash-ring')
     setTimeout(() => el.classList.remove('flash-ring'), 1200)
-  }, [scrollRowToTop])
-
-  const resumeFollowing = useCallback(() => {
-    setFollowing(true)
-    if (activeRowRef.current) scrollRowToTop(activeRowRef.current)
-  }, [scrollRowToTop])
-
-  // Pin the active cue to the top whenever it changes — but only while following.
-  useEffect(() => {
-    if (!following || !live.activeCueId) return
-    if (activeRowRef.current) scrollRowToTop(activeRowRef.current)
-  }, [live.activeCueId, following, scrollRowToTop])
-
-  // Reset to "following" for the next show once the operator goes idle.
-  useEffect(() => {
-    if (live.status === 'idle') setFollowing(true)
-  }, [live.status])
-
-  // Manual scroll (wheel / touch) breaks away from following.
-  useEffect(() => {
-    const cont = scrollRef.current
-    if (!cont) return
-    const disengage = () => {
-      if (programmaticScrollRef.current) return
-      setFollowing((f) => (f ? false : f))
-    }
-    cont.addEventListener('wheel', disengage, { passive: true })
-    cont.addEventListener('touchmove', disengage, { passive: true })
-    return () => {
-      cont.removeEventListener('wheel', disengage)
-      cont.removeEventListener('touchmove', disengage)
-    }
-  }, [])
+  }, [pauseFollowing, scrollRowToTop])
 
   // ── Column interactions (per-viewer) ────────────────────────────────────────
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }))
@@ -485,7 +447,6 @@ export function SharedRundownView({
                         displayNumber={fmtNum(layout.numberOf[ch.id] ?? '', rundown)}
                         depth={1}
                         live={live}
-                        activeRef={live.activeCueId === ch.id ? activeRowRef : undefined}
                         timeFormat={rundown.time_display ?? 'auto'}
                         titleWidth={titleWidth}
                         notesWidth={myNotesWidth}
@@ -508,7 +469,6 @@ export function SharedRundownView({
                   displayNumber={fmtNum(item.number, rundown)}
                   depth={0}
                   live={live}
-                  activeRef={live.activeCueId === item.cue.id ? activeRowRef : undefined}
                   timeFormat={rundown.time_display ?? 'auto'}
                   titleWidth={titleWidth}
                   notesWidth={myNotesWidth}
@@ -533,9 +493,10 @@ export function SharedRundownView({
       </div>
 
       {/* Floating resume button while broken away from the live show */}
-      {isLive && !following && (
+      {follow.showJump && (
         <button
-          onClick={resumeFollowing}
+          data-testid="jump-to-current"
+          onClick={follow.resume}
           className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 inline-flex items-center gap-2 h-9 px-4 font-cond text-[11px] font-bold uppercase tracking-[0.12em] bg-[#f0a838] text-[#06060a] border border-[#f0a838] hover:bg-[#ffba50] shadow-[0_12px_34px_rgba(0,0,0,0.65)] transition-colors"
         >
           <ArrowUpToLine className="w-3.5 h-3.5" /> Jump to current cue
@@ -588,7 +549,6 @@ interface ShareCueRowProps {
   displayNumber: string
   depth: number
   live: LiveSyncState
-  activeRef?: React.RefObject<HTMLDivElement | null>
   timeFormat: 'auto' | '24h' | '12h' | '12h_no_ampm'
   titleWidth: number
   notesWidth: number
@@ -602,7 +562,7 @@ interface ShareCueRowProps {
 }
 
 function ShareCueRow({
-  cue, displayNumber, depth, live, activeRef, timeFormat, titleWidth, notesWidth, renderLeftCells, renderRightCells, note, onNoteChange,
+  cue, displayNumber, depth, live, timeFormat, titleWidth, notesWidth, renderLeftCells, renderRightCells, note, onNoteChange,
   showScripts, rowWidth,
 }: ShareCueRowProps) {
   const isActive = live.activeCueId === cue.id
@@ -622,7 +582,7 @@ function ShareCueRow({
   const remColor = remaining == null ? '#eef0f3' : remaining < 0 ? '#ff2848' : remaining <= 30000 ? '#f0a838' : '#18d986'
 
   return (
-    <div ref={activeRef} data-cue-id={cue.id} style={{ marginBottom: CF.gap }}>
+    <div data-cue-id={cue.id} style={{ marginBottom: CF.gap }}>
       {/* Current / Next label */}
       {isLive && (isActive || isNext) && (
         <div className={cn('flex items-center gap-2 pt-0.5 pb-1', LABEL)} style={{ paddingLeft: labelIndent, color: isActive ? '#ff5a73' : '#7c7e8a' }}>

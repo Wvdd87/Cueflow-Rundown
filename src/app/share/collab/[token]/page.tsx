@@ -47,21 +47,27 @@ export default async function CollabPage({
   const notesArr = (notesData as { cue_id: string; content: string }[] | null) ?? []
   const initialPrivateNotes = Object.fromEntries(notesArr.map((n) => [n.cue_id, n.content]))
 
+  // Same full-height shell as the (app) layout: the editor's cue list must be
+  // the scroll container (not the window) for sticky headers and live follow.
   return (
-    <RundownEditor
-      rundown={payload.rundown}
-      initialCues={payload.cues}
-      initialColumns={payload.columns}
-      initialCells={payload.cells}
-      initialMentions={payload.mentions}
-      initialVariables={payload.variables}
-      initialPrivateNotes={initialPrivateNotes}
-      collab={{
-        token,
-        label: payload.collab.label,
-        editableColumns: payload.collab.editableColumns,
-        canRunShow: payload.collab.canRunShow,
-      }}
-    />
+    <div className="h-screen bg-[#09090d] text-[#c8c9d0] flex flex-col overflow-hidden">
+      <main className="flex-1 overflow-y-auto">
+        <RundownEditor
+          rundown={payload.rundown}
+          initialCues={payload.cues}
+          initialColumns={payload.columns}
+          initialCells={payload.cells}
+          initialMentions={payload.mentions}
+          initialVariables={payload.variables}
+          initialPrivateNotes={initialPrivateNotes}
+          collab={{
+            token,
+            label: payload.collab.label,
+            editableColumns: payload.collab.editableColumns,
+            canRunShow: payload.collab.canRunShow,
+          }}
+        />
+      </main>
+    </div>
   )
 }
