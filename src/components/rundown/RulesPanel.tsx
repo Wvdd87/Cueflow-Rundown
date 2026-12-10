@@ -26,6 +26,7 @@ import {
 import { DIALOG_CONTENT, DIALOG_HEADER, BTN_PRIMARY, ROW_TILE } from './dialogStyles'
 import { RuleForm } from './RuleBuilderModal'
 import { cn } from '@/lib/utils'
+import { Switch } from '@/components/ui/switch'
 import type { Column, RundownRule } from '@/lib/supabase/types'
 
 interface RulesPanelProps {
@@ -169,19 +170,13 @@ function SortableRuleRow({
         <p className="text-[11px] text-[#7c7e8a] truncate">{conditionSummary(rule)} → {actionSummary(rule)}</p>
       </div>
 
-      <button
+      <Switch
         data-testid="rule-active-toggle"
-        onClick={onToggleActive}
-        title={rule.active ? 'Active — click to disable' : 'Disabled — click to enable'}
-        className={cn(
-          'shrink-0 px-2 py-1 border font-cond text-[9px] font-bold uppercase tracking-[0.12em] transition-colors',
-          rule.active
-            ? 'border-[#f0a838]/60 text-[#f0a838] bg-[rgba(240,168,56,0.1)]'
-            : 'border-[#2e2e38] text-[#7c7e8a] hover:text-[#c8c9d0] hover:border-[#3a3a48]'
-        )}
-      >
-        {rule.active ? 'On' : 'Off'}
-      </button>
+        aria-label={rule.active ? 'Rule active — disable' : 'Rule disabled — enable'}
+        checked={rule.active}
+        onCheckedChange={onToggleActive}
+        className="shrink-0"
+      />
 
       <button data-testid="edit-rule-btn" onClick={onEdit} className="shrink-0 text-[#7c7e8a] hover:text-[#eef0f3] transition-colors">
         <Pencil className="w-3.5 h-3.5" />

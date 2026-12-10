@@ -12,6 +12,7 @@ import {
   RULE_TEXT_COLORS,
 } from '@/lib/rules'
 import { cn } from '@/lib/utils'
+import { SwitchRow } from '@/components/ui/switch'
 import type { Column, RuleCondition, RundownRule } from '@/lib/supabase/types'
 
 interface RuleFormProps {
@@ -28,13 +29,6 @@ function newCondition(columns: Column[]): RuleCondition {
   return { id: crypto.randomUUID(), target, operator: op?.value ?? 'is_not_empty', value: '' }
 }
 
-const TOGGLE = (on: boolean) =>
-  cn(
-    'flex items-center justify-between w-full gap-2 px-3 py-2 border text-left transition-colors cursor-pointer',
-    on
-      ? 'border-[#f0a838]/50 bg-[rgba(240,168,56,0.10)] text-[#eef0f3]'
-      : 'border-[#2e2e38] bg-[#16161c] text-[#9ba0ab] hover:border-[#3a3a48]'
-  )
 
 /** The rule create/edit form — no Dialog wrapper of its own. Rendered inside
  *  RulesPanel's single Dialog so the list/builder views never involve two
@@ -149,10 +143,7 @@ export function RuleForm({ onClose, onSave, columns, groups, initialRule }: Rule
           <div>
             <p className={FIELD_LABEL}>Actions</p>
             <div className="space-y-1.5">
-              <button data-testid="rule-action-bg-toggle" onClick={() => setBgEnabled((v) => !v)} className={TOGGLE(bgEnabled)}>
-                <span className="text-[12.5px]">Set row background color</span>
-                <span className="font-cond text-[9px] font-bold uppercase tracking-[0.1em]">{bgEnabled ? 'On' : 'Off'}</span>
-              </button>
+              <SwitchRow data-testid="rule-action-bg-toggle" label="Set row background color" checked={bgEnabled} onCheckedChange={setBgEnabled} />
               {bgEnabled && (
                 <div className="pl-3 space-y-2 pt-1">
                   <div className="grid grid-cols-6 gap-1.5">
@@ -179,10 +170,7 @@ export function RuleForm({ onClose, onSave, columns, groups, initialRule }: Rule
                 </div>
               )}
 
-              <button data-testid="rule-action-text-toggle" onClick={() => setTextEnabled((v) => !v)} className={TOGGLE(textEnabled)}>
-                <span className="text-[12.5px]">Set row text color</span>
-                <span className="font-cond text-[9px] font-bold uppercase tracking-[0.1em]">{textEnabled ? 'On' : 'Off'}</span>
-              </button>
+              <SwitchRow data-testid="rule-action-text-toggle" label="Set row text color" checked={textEnabled} onCheckedChange={setTextEnabled} />
               {textEnabled && (
                 <div className="pl-3 flex gap-1.5 pt-1">
                   {RULE_TEXT_COLORS.map((c) => (
@@ -198,10 +186,7 @@ export function RuleForm({ onClose, onSave, columns, groups, initialRule }: Rule
                 </div>
               )}
 
-              <button data-testid="rule-action-not-final-toggle" onClick={() => setNotFinalEnabled((v) => !v)} className={TOGGLE(notFinalEnabled)}>
-                <span className="text-[12.5px]">Mark cue as not final</span>
-                <span className="font-cond text-[9px] font-bold uppercase tracking-[0.1em]">{notFinalEnabled ? 'On' : 'Off'}</span>
-              </button>
+              <SwitchRow data-testid="rule-action-not-final-toggle" label="Mark cue as not final" checked={notFinalEnabled} onCheckedChange={setNotFinalEnabled} />
             </div>
           </div>
 

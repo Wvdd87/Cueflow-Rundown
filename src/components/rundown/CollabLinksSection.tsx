@@ -13,6 +13,7 @@ import {
 } from '@/app/actions/collabLinks'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
+import { SwitchRow } from '@/components/ui/switch'
 import type { Column, CollaborationLink } from '@/lib/supabase/types'
 
 interface CollabLinksSectionProps {
@@ -50,13 +51,6 @@ function permissionSummary(link: CollaborationLink): string {
   return parts.join(' · ')
 }
 
-const TOGGLE = (on: boolean) =>
-  cn(
-    'flex items-center justify-between w-full gap-2 px-3 py-2 border text-left transition-colors cursor-pointer',
-    on
-      ? 'border-[#f0a838]/50 bg-[rgba(240,168,56,0.10)] text-[#eef0f3]'
-      : 'border-[#2e2e38] bg-[#16161c] text-[#9ba0ab] hover:border-[#3a3a48]'
-  )
 
 function PermissionsFields({
   columns,
@@ -81,36 +75,24 @@ function PermissionsFields({
   return (
     <>
       <div className="grid grid-cols-1 gap-1.5">
-        <button
+        <SwitchRow
           data-testid={`${testPrefix}-toggle-run-show`}
-          onClick={() => onChange({ ...permissions, canRunShow: !permissions.canRunShow })}
-          className={TOGGLE(permissions.canRunShow)}
-        >
-          <span className="text-[12.5px]">Can take show control</span>
-          <span className="font-cond text-[9px] font-bold uppercase tracking-[0.1em]">
-            {permissions.canRunShow ? 'On' : 'Off'}
-          </span>
-        </button>
-        <button
+          label="Can take show control"
+          checked={permissions.canRunShow}
+          onCheckedChange={(v) => onChange({ ...permissions, canRunShow: v })}
+        />
+        <SwitchRow
           data-testid={`${testPrefix}-toggle-add-delete-cues`}
-          onClick={() => onChange({ ...permissions, canAddDeleteCues: !permissions.canAddDeleteCues })}
-          className={TOGGLE(permissions.canAddDeleteCues)}
-        >
-          <span className="text-[12.5px]">Can add / delete cues</span>
-          <span className="font-cond text-[9px] font-bold uppercase tracking-[0.1em]">
-            {permissions.canAddDeleteCues ? 'On' : 'Off'}
-          </span>
-        </button>
-        <button
+          label="Can add / delete cues"
+          checked={permissions.canAddDeleteCues}
+          onCheckedChange={(v) => onChange({ ...permissions, canAddDeleteCues: v })}
+        />
+        <SwitchRow
           data-testid={`${testPrefix}-toggle-add-delete-columns`}
-          onClick={() => onChange({ ...permissions, canAddDeleteColumns: !permissions.canAddDeleteColumns })}
-          className={TOGGLE(permissions.canAddDeleteColumns)}
-        >
-          <span className="text-[12.5px]">Can add / delete columns</span>
-          <span className="font-cond text-[9px] font-bold uppercase tracking-[0.1em]">
-            {permissions.canAddDeleteColumns ? 'On' : 'Off'}
-          </span>
-        </button>
+          label="Can add / delete columns"
+          checked={permissions.canAddDeleteColumns}
+          onCheckedChange={(v) => onChange({ ...permissions, canAddDeleteColumns: v })}
+        />
       </div>
 
       {columns.length > 0 && (

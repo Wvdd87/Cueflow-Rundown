@@ -71,3 +71,36 @@ export function Switch({
     </span>
   )
 }
+
+/**
+ * A labelled settings row: text on the left, Switch on the right. The whole
+ * row is a <label>, so clicking the text toggles too (a button is labelable).
+ */
+export function SwitchRow({
+  label,
+  checked,
+  onCheckedChange,
+  className,
+  disabled,
+  'data-testid': testid,
+}: {
+  label: React.ReactNode
+  checked: boolean
+  onCheckedChange: (checked: boolean) => void
+  className?: string
+  disabled?: boolean
+  'data-testid'?: string
+}) {
+  return (
+    <label
+      className={cn(
+        'flex items-center justify-between w-full gap-3 px-3 py-2 border border-cf-line-strong bg-cf-tile select-none',
+        disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer',
+        className
+      )}
+    >
+      <span className="text-[12.5px] text-cf-ink">{label}</span>
+      <Switch checked={checked} onCheckedChange={onCheckedChange} disabled={disabled} data-testid={testid} />
+    </label>
+  )
+}
