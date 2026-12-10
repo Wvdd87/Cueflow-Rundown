@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { Popover } from '@base-ui/react/popover'
-import { Switch } from '@base-ui/react/switch'
+import { Switch } from '@/components/ui/switch'
 import { EyeOff } from 'lucide-react'
 import { formatDuration } from '@/lib/timing'
 import { cn, inlineHtml } from '@/lib/utils'
@@ -76,18 +76,18 @@ export function HiddenCuesMenu({
             data-testid="hidden-cues-popover"
             className="w-[340px] max-h-[min(70vh,var(--available-height))] flex flex-col bg-[#111116] border border-[#2e2e38] shadow-[0_16px_40px_rgba(0,0,0,0.6)] text-[#c8c9d0] outline-none"
           >
-            {/* Switch — the label stays put; the switch shows the state. */}
-            <label className="flex items-center justify-between gap-3 px-4 py-3 border-b border-[#1d1d24] cursor-pointer select-none">
-              <span className="text-[13px] text-[#eef0f3]">Show hidden cues in rundown</span>
-              <Switch.Root
+            {/* Switch — the label stays put; the switch (and its ON/OFF tag) shows the state. */}
+            <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-[#1d1d24]">
+              <label htmlFor="show-hidden-switch" className="text-[13px] text-[#eef0f3] cursor-pointer select-none">
+                Show hidden cues in rundown
+              </label>
+              <Switch
+                id="show-hidden-switch"
                 data-testid="show-hidden-switch"
                 checked={showHidden}
-                onCheckedChange={(v) => onShowHiddenChange(v)}
-                className="relative shrink-0 w-[34px] h-[18px] rounded-full transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[#f0a838]/60 data-[checked]:bg-[#f0a838] data-[unchecked]:bg-[#2e2e38]"
-              >
-                <Switch.Thumb className="block w-[14px] h-[14px] rounded-full bg-[#eef0f3] transition-transform translate-x-[2px] data-[checked]:translate-x-[18px] data-[checked]:bg-[#06060a]" />
-              </Switch.Root>
-            </label>
+                onCheckedChange={onShowHiddenChange}
+              />
+            </div>
 
             <p className={cn(LABEL, 'px-4 pt-3 pb-1.5 text-[#7c7e8a]')}>
               {count} hidden cue{count === 1 ? '' : 's'}
@@ -104,7 +104,6 @@ export function HiddenCuesMenu({
                   <button
                     type="button"
                     onClick={() => { setOpen(false); onReveal(e.id) }}
-                    title="Show in rundown"
                     className="flex-1 min-w-0 flex items-center gap-2.5 py-1.5 pr-2 text-left hover:bg-[#16161c] focus-visible:bg-[#16161c] outline-none"
                     style={{ paddingLeft: e.depth ? 34 : 16 }}
                   >
