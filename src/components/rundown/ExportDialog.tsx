@@ -5,6 +5,7 @@ import { Download, EyeOff, FileDown, FileSpreadsheet, ScrollText } from 'lucide-
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DIALOG_CONTENT, DIALOG_HEADER, BTN_PRIMARY, FIELD_LABEL } from './dialogStyles'
 import { cn } from '@/lib/utils'
+import { Switch } from '@/components/ui/switch'
 
 type ExportFormat = 'pdf' | 'csv'
 
@@ -99,14 +100,7 @@ export function ExportDialog({
             </div>
           </div>
 
-          <label className="flex items-start gap-2.5 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              data-testid="export-include-scripts"
-              checked={prefs.includeScripts}
-              onChange={(e) => setPrefs((p) => ({ ...p, includeScripts: e.target.checked }))}
-              className="mt-0.5 accent-[#f0a838]"
-            />
+          <label className="flex items-start justify-between gap-3 cursor-pointer select-none">
             <span className="flex flex-col">
               <span className="flex items-center gap-1.5 text-sm text-[#eef0f3]">
                 <ScrollText className="w-3.5 h-3.5 text-[#9ba0ab]" /> Include script text
@@ -115,16 +109,15 @@ export function ExportDialog({
                 {prefs.format === 'pdf' ? 'Printed under each cue.' : 'Added as a "Script" column.'}
               </span>
             </span>
+            <Switch
+              data-testid="export-include-scripts"
+              className="mt-0.5 shrink-0"
+              checked={prefs.includeScripts}
+              onCheckedChange={(v) => setPrefs((p) => ({ ...p, includeScripts: v }))}
+            />
           </label>
 
-          <label className="flex items-start gap-2.5 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              data-testid="export-include-hidden"
-              checked={prefs.includeHidden}
-              onChange={(e) => setPrefs((p) => ({ ...p, includeHidden: e.target.checked }))}
-              className="mt-0.5 accent-[#f0a838]"
-            />
+          <label className="flex items-start justify-between gap-3 cursor-pointer select-none">
             <span className="flex flex-col">
               <span className="flex items-center gap-1.5 text-sm text-[#eef0f3]">
                 <EyeOff className="w-3.5 h-3.5 text-[#9ba0ab]" /> Include hidden cues
@@ -133,6 +126,12 @@ export function ExportDialog({
                 {prefs.format === 'pdf' ? 'Printed dimmed and marked "Hidden".' : 'Marked in a "Hidden" column.'} Off: left out, numbers keep their gaps.
               </span>
             </span>
+            <Switch
+              data-testid="export-include-hidden"
+              className="mt-0.5 shrink-0"
+              checked={prefs.includeHidden}
+              onCheckedChange={(v) => setPrefs((p) => ({ ...p, includeHidden: v }))}
+            />
           </label>
 
           <div className="flex justify-end">

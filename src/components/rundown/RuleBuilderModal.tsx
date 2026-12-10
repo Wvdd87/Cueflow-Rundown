@@ -12,7 +12,7 @@ import {
   RULE_TEXT_COLORS,
 } from '@/lib/rules'
 import { cn } from '@/lib/utils'
-import { SwitchRow } from '@/components/ui/switch'
+import { Switch, SwitchRow } from '@/components/ui/switch'
 import type { Column, RuleCondition, RundownRule } from '@/lib/supabase/types'
 
 interface RuleFormProps {
@@ -158,14 +158,9 @@ export function RuleForm({ onClose, onSave, columns, groups, initialRule }: Rule
                       />
                     ))}
                   </div>
-                  <label className="flex items-center gap-2 text-[12px] text-[#9ba0ab] cursor-pointer">
-                    <input
-                      data-testid="rule-override-manual"
-                      type="checkbox"
-                      checked={overrideManual}
-                      onChange={(e) => setOverrideManual(e.target.checked)}
-                    />
+                  <label className="flex items-center justify-between gap-3 text-[12px] text-[#9ba0ab] cursor-pointer select-none">
                     Let this rule override a manually set row color
+                    <Switch data-testid="rule-override-manual" className="shrink-0" checked={overrideManual} onCheckedChange={setOverrideManual} />
                   </label>
                 </div>
               )}

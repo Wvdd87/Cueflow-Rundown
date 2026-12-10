@@ -13,6 +13,7 @@ import { listShares, createShare, updateShare, revokeShare } from '@/app/actions
 import { CollabLinksSection } from './CollabLinksSection'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
+import { Switch } from '@/components/ui/switch'
 import type { Column, RundownShare } from '@/lib/supabase/types'
 
 interface ShareDialogProps {
@@ -193,16 +194,16 @@ export function ShareDialog({ rundownId, columns, open, onOpenChange }: ShareDia
                 )}
 
                 {/* Script text — opt-in per link; only sent to viewers when on. */}
-                <label className="flex items-center gap-2 pt-1 cursor-pointer select-none w-fit">
-                  <input
-                    type="checkbox"
+                <label className="flex items-center gap-3 pt-1 cursor-pointer select-none w-fit">
+                  <span className="flex items-center gap-2">
+                    <ScrollText className="w-3.5 h-3.5 text-[#9ba0ab]" />
+                    <span className="text-xs text-[#c8c9d0]">Show script text</span>
+                  </span>
+                  <Switch
                     data-testid="share-show-scripts"
                     checked={!!share.show_scripts}
-                    onChange={() => toggleScripts(share)}
-                    className="accent-[#f0a838]"
+                    onCheckedChange={() => toggleScripts(share)}
                   />
-                  <ScrollText className="w-3.5 h-3.5 text-[#9ba0ab]" />
-                  <span className="text-xs text-[#c8c9d0]">Show script text</span>
                 </label>
               </div>
             ))}
