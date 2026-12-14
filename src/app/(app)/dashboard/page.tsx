@@ -4,6 +4,9 @@ import { DashboardTabs } from '@/components/dashboard/DashboardTabs'
 import { CreateEventDialog } from '@/components/dashboard/CreateEventDialog'
 import { CreateRundownDialog } from '@/components/dashboard/CreateRundownDialog'
 import { UserMenu } from '@/components/dashboard/UserMenu'
+import Link from 'next/link'
+import { Upload } from 'lucide-react'
+import { importEnabled } from '@/lib/import/flag'
 import type { Event, Rundown } from '@/lib/supabase/types'
 
 export default async function DashboardPage() {
@@ -62,6 +65,8 @@ export default async function DashboardPage() {
     return acc
   }, {})
 
+  const canImport = importEnabled()
+
   const summary = `${allEvents.length} event${allEvents.length === 1 ? '' : 's'} · ${allRundowns.length} rundown${allRundowns.length === 1 ? '' : 's'}`
 
   return (
@@ -75,8 +80,18 @@ export default async function DashboardPage() {
 
         <div className="flex-1" />
 
+        {canImport && (
+          <Link
+            href="/import"
+            data-testid="dashboard-import"
+            className="inline-flex items-center gap-2 h-9 px-4 font-cond text-[11px] font-bold uppercase tracking-[0.14em] bg-[#111116] text-[#c8c9d0] border border-[#22222a] hover:border-[#3a3a48] hover:bg-[#16161c] transition-colors"
+          >
+            <Upload className="w-4 h-4" />
+            Import
+          </Link>
+        )}
         <CreateEventDialog />
-        <CreateRundownDialog events={allEvents} templates={templates} />
+        <CreateRundownDialog events={allEvents} templates={templates} importEnabled={canImport} />
         <UserMenu email={user.email ?? ''} fullName={profile?.full_name ?? null} />
       </header>
 
