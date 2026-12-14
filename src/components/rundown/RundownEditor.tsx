@@ -381,6 +381,20 @@ export function RundownEditor({
     }
   }, [])
 
+  // Deep link `?focus=<cueId>` (used by the import summary's warning links):
+  // scroll to and flash the cue once after mount, then drop the param.
+  useEffect(() => {
+    const url = new URL(window.location.href)
+    const focus = url.searchParams.get('focus')
+    if (!focus || !/^[0-9a-f-]{36}$/i.test(focus)) return
+    const t = setTimeout(() => {
+      handleSearchSelect(focus)
+      url.searchParams.delete('focus')
+      window.history.replaceState(window.history.state, '', url)
+    }, 300)
+    return () => clearTimeout(t)
+  }, [handleSearchSelect])
+
   const toggleCollapse = useCallback((id: string) => {
     setCollapsedGroups((prev) => {
       const next = new Set(prev)
