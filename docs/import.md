@@ -9,9 +9,7 @@ Limits: 5 MB per file, 500 cues, 50 columns.
 ## How to import
 
 1. **Open the importer.** On the dashboard, click **Import**, or open **New rundown** and click **Import from file…**.
-2. **Pick a file**: drop it on the page or click **Choose file**. Optionally choose:
-   - **Event**: where the rundown is created.
-   - **Template**: its columns are offered as targets for your spreadsheet columns.
+2. **Pick a file**: drop it on the page or click **Choose file**. Optionally choose a **template**: its columns are offered as targets for your spreadsheet columns.
 3. **Map the columns.** For a file that matches the Cueflow template exactly, this step is skipped.
    - **File**: encoding and delimiter (CSV) or sheet (Excel) are detected automatically. Change them if the preview looks garbled.
    - **Header row**: click the row number of the row that holds your column names. Rows above it are ignored. Switch on **No header row** if the file has none.
@@ -33,7 +31,12 @@ Limits: 5 MB per file, 500 cues, 50 columns.
 
      Empty rows are skipped automatically.
 4. **Review.** Check the preview, the warnings (click one to jump to its row) and the rundown name, which defaults to "*file name* (imported)". Then click **Import as new rundown**.
-5. **Done.** The summary links to the new rundown and to each cue that has a warning.
+5. **Choose the event.** A dialog asks where the rundown goes:
+   - one of your team's events. The event you imported into last time is preselected; this is remembered in this browser.
+   - **+ New event…**, with a name prefilled from the file name. The event is created together with the rundown, and only if the import succeeds.
+
+   **Import** stays disabled until an event is chosen or a name is filled in. **Cancel** returns to the review screen without importing anything.
+6. **Done.** The summary names the event and links to the new rundown and to each cue that has a warning.
 
 ### What the importer does with your data
 
@@ -55,7 +58,7 @@ Limits: 5 MB per file, 500 cues, 50 columns.
 
 The importer is hidden until both of these steps are done. Until then, `/import` returns 404 and the Import buttons aren't shown.
 
-1. **Apply the database function.** Run `supabase/schema_phase29.sql` in the Supabase SQL editor. It creates `public.import_rundown(jsonb)`.
+1. **Apply the database function.** Run `supabase/schema_phase29.sql` and then `supabase/schema_phase30.sql` in the Supabase SQL editor. Phase 30 replaces `public.import_rundown(jsonb)` with the version that can also create the new event; it contains the complete function, so applying only phase 30 works too.
 2. **Check the permissions** with the queries at the bottom of that file:
    - `anon` and `public` must NOT have EXECUTE.
    - `authenticated` must have EXECUTE.
@@ -79,3 +82,10 @@ Rundowns that were already imported are ordinary rundowns and stay.
 - The rundown is created in one transaction by the `import_rundown` RPC, which is called from the browser to avoid server-action body limits.
   - The client-generated rundown id is the idempotency key: a retried call returns the same rundown instead of creating a second one.
   - Row-level security and the function's own checks (team membership, event ownership, size and count limits) apply.
+  - An optional `new_event: { name }` in the payload creates the event in the caller's team in the same transaction (phase 30).
+- Database tests run the function in PGlite against all `supabase/schema*.sql` files:
+  ```bash
+  npm i --no-save @electric-sql/pglite
+  npx vitest run --config tests/db/vitest.db.mts   # writes fixture payloads to the temp dir
+  node tests/db/import-rpc.pglite.mjs
+  ```
