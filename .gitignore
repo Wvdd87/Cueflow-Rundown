@@ -53,3 +53,6 @@ todo.md
 graphify-out/
 # Real import files for local testing (never commit customer data)
 tests/fixtures/private/
+
+# Browser-test runner lock (random token while tests/e2e/run.mjs is active)
+tests/e2e/.run-lock
