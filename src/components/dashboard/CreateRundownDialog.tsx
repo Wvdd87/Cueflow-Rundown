@@ -1,7 +1,8 @@
 'use client'
 
 import { useState, useRef } from 'react'
-import { Plus } from 'lucide-react'
+import Link from 'next/link'
+import { Plus, Upload } from 'lucide-react'
 import { createRundown } from '@/app/actions/rundowns'
 import {
   Dialog,
@@ -17,6 +18,8 @@ interface CreateRundownDialogProps {
   defaultEventId?: string
   isTemplate?: boolean
   trigger?: React.ReactNode
+  /** Show the "Import from file…" link (only when the import feature flag is on). */
+  importEnabled?: boolean
 }
 
 const FIELD =
@@ -29,6 +32,7 @@ export function CreateRundownDialog({
   defaultEventId,
   isTemplate = false,
   trigger,
+  importEnabled = false,
 }: CreateRundownDialogProps) {
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -114,7 +118,17 @@ export function CreateRundownDialog({
 
             {error && <p className="text-sm text-[#ff5a73]">{error}</p>}
 
-            <div className="flex justify-end gap-2 pt-1">
+            <div className="flex items-center justify-end gap-2 pt-1">
+              {importEnabled && !isTemplate && (
+                <Link
+                  href="/import"
+                  data-testid="import-from-file-link"
+                  className="mr-auto inline-flex items-center gap-1.5 text-[12px] text-[#9ba0ab] hover:text-[#eef0f3] underline-offset-2 hover:underline"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  Import from file…
+                </Link>
+              )}
               <button
                 type="button"
                 onClick={() => setOpen(false)}
