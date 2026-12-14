@@ -8,6 +8,7 @@ import { buildImport, type BuildResult } from './build'
 import { guessSettings, headersOf, initialSettings, isTemplateFile } from './setup'
 import { parseDropdownCellValues } from '@/lib/dropdownValues'
 import type { ColumnRole, ImportSettings, SrcRow } from './types'
+import { eventNameFromFile, initialEventId, MAX_EVENT_NAME, targetReady, withTarget } from './target'
 
 const grid = (rows: string[][]): SrcRow[] => rows.map((r) => r.map((text) => ({ text })))
 const noOverrides = { excluded: [], kind: {} }
@@ -351,4 +352,38 @@ it('payload round-trips through JSON within the size cap', () => {
   const json = JSON.parse(JSON.stringify(r.payload))
   expect(json.cues[0]).toMatchObject({ cue_type: 'cue', start_type: 'hard', start_time_override: '20:00:00', duration_mode: 'manual', scripts: [] })
   expect(clockToMs('01:00:00')).toBe(3600000)
+})
+
+// ── Import target: existing event or new event (phase 30) ───────────────────
+describe('import target', () => {
+  const ids = ['e1', 'e2']
+  it('prefills the new event name from the file name without extension', () => {
+    expect(eventNameFromFile('Gala 2027.xlsx')).toBe('Gala 2027')
+    expect(eventNameFromFile('draaiboek.v3.csv')).toBe('draaiboek.v3')
+    expect(eventNameFromFile('  notes  ')).toBe('notes')
+    expect(eventNameFromFile('.csv')).toBe('.csv')
+    expect(eventNameFromFile('x'.repeat(300) + '.csv')).toHaveLength(MAX_EVENT_NAME)
+  })
+  it('confirm is only allowed with an offered event or a filled-in new name', () => {
+    expect(targetReady(null, ids)).toBe(false)
+    expect(targetReady({ kind: 'existing', eventId: 'e2' }, ids)).toBe(true)
+    expect(targetReady({ kind: 'existing', eventId: 'gone' }, ids)).toBe(false)
+    expect(targetReady({ kind: 'new', name: 'Gala' }, ids)).toBe(true)
+    expect(targetReady({ kind: 'new', name: '   ' }, ids)).toBe(false)
+    expect(targetReady({ kind: 'new', name: 'x'.repeat(201) }, ids)).toBe(false)
+  })
+  it('preselects the remembered event only if it is still offered', () => {
+    expect(initialEventId(ids, 'e2')).toBe('e2')
+    expect(initialEventId(ids, 'archived')).toBe('')
+    expect(initialEventId(ids, null)).toBe('')
+  })
+  it('puts either event_id or new_event in the payload, never both', () => {
+    const body = { columns: [], cues: [], cells: [], notes: [] }
+    const a = withTarget({ id: 'k', name: 'R' }, body, { kind: 'existing', eventId: 'e1' })
+    expect(a.rundown).toEqual({ id: 'k', name: 'R', event_id: 'e1' })
+    expect(a.new_event).toBeNull()
+    const b = withTarget({ id: 'k', name: 'R' }, body, { kind: 'new', name: '  Gala  ' })
+    expect(b.rundown.event_id).toBeNull()
+    expect(b.new_event).toEqual({ name: 'Gala' })
+  })
 })

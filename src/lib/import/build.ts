@@ -27,6 +27,8 @@ export interface PayloadCue {
 }
 export interface ImportPayload {
   rundown: { id: string; name: string; event_id: string | null }
+  /** Create this event in the same transaction (instead of rundown.event_id). */
+  new_event?: { name: string } | null
   columns: PayloadColumn[]
   cues: PayloadCue[]
   cells: { cue_id: string; column_id: string; content: string }[]
