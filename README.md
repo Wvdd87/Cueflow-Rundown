@@ -20,6 +20,18 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
+## Testing
+
+```bash
+npm test   # unit tests (vitest) for the CSV/XLSX import engine
+```
+
+## Import from CSV / Excel
+
+Rundowns can be imported from `.csv` and `.xlsx` files. The feature is hidden until the
+`import_rundown` database function is applied and `IMPORT_ENABLED=1` is set; see
+[docs/import.md](docs/import.md) for usage and enable steps.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:
