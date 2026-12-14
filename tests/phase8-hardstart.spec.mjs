@@ -1,11 +1,12 @@
+// Run via the guarded runner: node tests/e2e/run.mjs tests/phase8-hardstart.spec.mjs
+import { BASE } from './e2e/guard.mjs'
 // Hard-start auto-fire: a hard-start cue fires (the show jumps to it) when the
 // wall-clock time reaches its fixed start time. No migration needed. Run:
 //   node tests/phase8-hardstart.spec.mjs
 import { chromium } from 'playwright'
 
-const BASE = 'http://localhost:3000'
 const rand = Math.floor(Math.random() * 1e6)
-const EMAIL = `hs.test.${rand}@gmail.com`
+const EMAIL = `hs.test.${rand}@example.com`
 const PASSWORD = 'TestPass123!'
 
 const log = (...a) => console.log('•', ...a)

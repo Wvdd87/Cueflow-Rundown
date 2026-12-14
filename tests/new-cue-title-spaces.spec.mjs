@@ -1,3 +1,5 @@
+// Run via the guarded runner: node tests/e2e/run.mjs tests/new-cue-title-spaces.spec.mjs
+import { BASE } from './e2e/guard.mjs'
 // Regression: typing a new cue's title must keep its spaces. The title is
 // focused under the cue's optimistic temp id, which is then swapped for the real
 // id; the grid used to treat the field as "not editing" and swallow Space.
@@ -5,7 +7,7 @@
 import { chromium } from 'playwright'
 let pass = 0, fail = 0
 const check = (c, m) => { if (c) { pass++; console.log('  ✅', m) } else { fail++; console.log('  ❌', m) } }
-const BASE='http://localhost:3000', EMAIL=`probespace.${Math.floor(Math.random()*1e6)}@gmail.com`
+const EMAIL=`probespace.${Math.floor(Math.random()*1e6)}@example.com`
 const browser = await chromium.launch({ headless: true })
 const page = await (await browser.newContext({ viewport:{width:1400,height:900} })).newPage()
 await page.goto(`${BASE}/signup`, { waitUntil:'networkidle' })

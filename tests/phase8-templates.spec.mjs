@@ -1,11 +1,12 @@
+// Run via the guarded runner: node tests/e2e/run.mjs tests/phase8-templates.spec.mjs
+import { BASE } from './e2e/guard.mjs'
 // Templates: save a rundown as a template, then create a new rundown from it.
 // No migration needed (uses existing is_template). Run:
 //   node tests/phase8-templates.spec.mjs
 import { chromium } from 'playwright'
 
-const BASE = 'http://localhost:3000'
 const rand = Math.floor(Math.random() * 1e6)
-const EMAIL = `tpl.test.${rand}@gmail.com`
+const EMAIL = `tpl.test.${rand}@example.com`
 const PASSWORD = 'TestPass123!'
 
 const log = (...a) => console.log('•', ...a)

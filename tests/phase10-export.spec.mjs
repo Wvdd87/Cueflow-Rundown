@@ -1,10 +1,11 @@
+// Run via the guarded runner: node tests/e2e/run.mjs tests/phase10-export.spec.mjs
+import { BASE } from './e2e/guard.mjs'
 // Outputs: CSV + server-generated PDF export. No migration needed. Run:
 //   node tests/phase10-export.spec.mjs
 import { chromium } from 'playwright'
 
-const BASE = 'http://localhost:3000'
 const rand = Math.floor(Math.random() * 1e6)
-const EMAIL = `exp.test.${rand}@gmail.com`
+const EMAIL = `exp.test.${rand}@example.com`
 const PASSWORD = 'TestPass123!'
 
 const log = (...a) => console.log('•', ...a)

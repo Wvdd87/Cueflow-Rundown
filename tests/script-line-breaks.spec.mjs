@@ -1,11 +1,12 @@
+// Run via the guarded runner: node tests/e2e/run.mjs tests/script-line-breaks.spec.mjs
+import { BASE } from './e2e/guard.mjs'
 // Script line breaks: blank lines (Enter on an empty line) must still show
 // after the script is saved (empty <p></p> used to collapse to 0px), and words
 // either side of a line break must not be glued together in the word count or
 // the collapsed preview.
 // Run: node tests/script-line-breaks.spec.mjs   (dev server on localhost:3000)
 import { chromium } from 'playwright'
-const BASE = 'http://localhost:3000'
-const EMAIL = `scriptbreaks.${Math.floor(Math.random() * 1e6)}@gmail.com`
+const EMAIL = `scriptbreaks.${Math.floor(Math.random() * 1e6)}@example.com`
 let pass = 0, fail = 0
 const check = (c, m) => { if (c) { pass++; console.log('  ✅', m) } else { fail++; console.log('  ❌', m) } }
 

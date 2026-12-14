@@ -1,12 +1,13 @@
+// Run via the guarded runner: node tests/e2e/run.mjs tests/focus-context.spec.mjs
+import { BASE } from './e2e/guard.mjs'
 // Focus-context fixes: grid shortcuts must not fire inside script fields
 // (Space / Enter / ⌘V), pasted text loses its colour, `> ` is typed literally,
 // clicking a collapsed script expands + focuses it, and cell copy/paste is the
 // explicit "Copy cells" / "Paste cells" buttons (⌘C/⌘V no longer grid shortcuts).
 // Run: node tests/focus-context.spec.mjs   (dev server on localhost:3000)
 import { chromium } from 'playwright'
-const BASE = 'http://localhost:3000'
 const rand = Math.floor(Math.random() * 1e6)
-const EMAIL = `focusctx.${rand}@gmail.com`
+const EMAIL = `focusctx.${rand}@example.com`
 const PASSWORD = 'TestPass123!'
 const log = (...a) => console.log('•', ...a)
 let pass = 0, fail = 0

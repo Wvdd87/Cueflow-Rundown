@@ -1,11 +1,12 @@
+// Run via the guarded runner: node tests/e2e/run.mjs tests/phase7-autostart.spec.mjs
+import { BASE } from './e2e/guard.mjs'
 // Phase 7: soft-start auto-advance (auto-start chains).
 // Requires schema_phase7.sql (cues.auto_start). Run:
 //   node tests/phase7-autostart.spec.mjs
 import { chromium } from 'playwright'
 
-const BASE = 'http://localhost:3000'
 const rand = Math.floor(Math.random() * 1e6)
-const EMAIL = `p7.test.${rand}@gmail.com`
+const EMAIL = `p7.test.${rand}@example.com`
 const PASSWORD = 'TestPass123!'
 
 const log = (...a) => console.log('•', ...a)

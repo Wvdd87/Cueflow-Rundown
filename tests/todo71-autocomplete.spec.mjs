@@ -1,7 +1,8 @@
+// Run via the guarded runner: node tests/e2e/run.mjs tests/todo71-autocomplete.spec.mjs
+import { BASE } from './e2e/guard.mjs'
 import { chromium } from 'playwright'
-const BASE = 'http://localhost:3000'
 const rand = Math.floor(Math.random() * 1e6)
-const EMAIL = `autoc.${rand}@gmail.com`
+const EMAIL = `autoc.${rand}@example.com`
 const PASSWORD = 'TestPass123!'
 const log = (...a) => console.log('•', ...a)
 let pass = 0, fail = 0

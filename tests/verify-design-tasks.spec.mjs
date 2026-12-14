@@ -1,11 +1,12 @@
+// Run via the guarded runner: node tests/e2e/run.mjs tests/verify-design-tasks.spec.mjs
+import { BASE } from './e2e/guard.mjs'
 // Verifies the design-task batch: first-cue gap fix, shared-view redesign,
 // multi-select dropdown + variable rendering on the share link, modal restyle.
 // Run: node tests/verify-design-tasks.spec.mjs   (dev server must be on :3000)
 import { chromium } from 'playwright'
 
-const BASE = 'http://localhost:3000'
 const rand = Math.floor(Math.random() * 1e6)
-const EMAIL = `verify.${rand}@gmail.com`
+const EMAIL = `verify.${rand}@example.com`
 const PASSWORD = 'TestPass123!'
 const ok = (m) => console.log('  ✅', m)
 const warn = (m) => console.log('  ⚠️ ', m)

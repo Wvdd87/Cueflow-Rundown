@@ -1,3 +1,5 @@
+// Run via the guarded runner: node tests/e2e/run.mjs tests/hide-cues.spec.mjs
+import { BASE, SB, ANON } from './e2e/guard.mjs'
 // Hide cue: a hidden cue keeps its number (nothing renumbers), drops out of the
 // timing cascade (hard start ignored while hidden, restored on unhide), syncs
 // live to a second session, is undoable, vanishes from show mode and shared
@@ -6,13 +8,9 @@
 // Requires supabase/schema_phase28.sql.
 // Run: node tests/hide-cues.spec.mjs   (dev server on localhost:3000)
 import { chromium } from 'playwright'
-import { readFile } from 'node:fs/promises'
-const BASE = 'http://localhost:3000'
-const EMAIL = `hide.${Math.floor(Math.random() * 1e6)}@gmail.com`
+const EMAIL = `hide.${Math.floor(Math.random() * 1e6)}@example.com`
 let pass = 0, fail = 0
 const check = (c, m) => { if (c) { pass++; console.log('  ✅', m) } else { fail++; console.log('  ❌', m) } }
-const env = Object.fromEntries((await readFile('.env.local', 'utf8')).split('\n').filter((l) => l.includes('=')).map((l) => [l.slice(0, l.indexOf('=')).trim(), l.slice(l.indexOf('=') + 1).trim().replace(/^["']|["']$/g, '')]))
-const SB = env.NEXT_PUBLIC_SUPABASE_URL, ANON = env.NEXT_PUBLIC_SUPABASE_ANON_KEY
 
 const browser = await chromium.launch({ headless: true })
 const newPage = async () => { const p = await (await browser.newContext({ viewport: { width: 1500, height: 900 } })).newPage(); p.on('pageerror', (e) => console.log('  [pageerror]', e.message)); return p }

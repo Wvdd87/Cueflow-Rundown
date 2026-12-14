@@ -1,11 +1,12 @@
+// Run via the guarded runner: node tests/e2e/run.mjs tests/todo5-move-rundown.spec.mjs
+import { BASE } from './e2e/guard.mjs'
 // Todo #5 — Move rundowns into events from dashboard
 // Run with:  node tests/todo5-move-rundown.spec.mjs
 
 import { chromium } from 'playwright'
 
-const BASE = 'http://localhost:3000'
 const rand = Math.floor(Math.random() * 1e6)
-const EMAIL = `todo5.test.${rand}@gmail.com`
+const EMAIL = `todo5.test.${rand}@example.com`
 const PASSWORD = 'TestPass123!'
 
 const log = (...a) => console.log('•', ...a)

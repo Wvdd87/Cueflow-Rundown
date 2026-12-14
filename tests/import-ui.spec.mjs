@@ -1,3 +1,5 @@
+// Run via the guarded runner: node tests/e2e/run.mjs tests/import-ui.spec.mjs
+import { BASE } from './e2e/guard.mjs'
 // Browser check of the CSV/XLSX import UI (/import).
 //
 //   IMPORT_ENABLED=1 npm run dev               # or: IMPORT_ENABLED=1 npx next start
@@ -14,11 +16,10 @@ import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-const BASE = process.env.BASE ?? 'http://localhost:3000'
 const OFF_BASE = process.env.OFF_BASE
 const SHOTS = process.env.SHOTS ?? tmpdir()
 const FIX = 'tests/fixtures/import'
-const EMAIL = `importui.${Math.floor(Math.random() * 1e6)}@gmail.com`
+const EMAIL = `importui.${Math.floor(Math.random() * 1e6)}@example.com`
 let pass = 0, fail = 0
 const check = (c, m) => { if (c) { pass++; console.log('  ✅', m) } else { fail++; console.log('  ❌', m) } }
 const shot = (p, name) => p.screenshot({ path: join(SHOTS, `import-${name}.png`), fullPage: false })

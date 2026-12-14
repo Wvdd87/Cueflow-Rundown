@@ -1,10 +1,11 @@
+// Run via the guarded runner: node tests/e2e/run.mjs tests/script-text-size.spec.mjs
+import { BASE } from './e2e/guard.mjs'
 // Script text size setting (Display tab): Small 11 / Medium 13 (default) /
 // Large 15 px, live preview before saving, applies to all script blocks via
 // --script-font-size, and persists across reload (per-user, localStorage).
 // Run: node tests/script-text-size.spec.mjs   (dev server on localhost:3000)
 import { chromium } from 'playwright'
-const BASE = 'http://localhost:3000'
-const EMAIL = `scriptsize.${Math.floor(Math.random() * 1e6)}@gmail.com`
+const EMAIL = `scriptsize.${Math.floor(Math.random() * 1e6)}@example.com`
 let pass = 0, fail = 0
 const check = (c, m) => { if (c) { pass++; console.log('  ✅', m) } else { fail++; console.log('  ❌', m) } }
 

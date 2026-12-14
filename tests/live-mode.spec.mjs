@@ -1,10 +1,11 @@
+// Run via the guarded runner: node tests/e2e/run.mjs tests/live-mode.spec.mjs
+import { BASE } from './e2e/guard.mjs'
 // Standalone Playwright script (no test runner needed) that exercises Phase 3 Live Mode.
 // Run with:  node tests/live-mode.spec.mjs
 import { chromium } from 'playwright'
 
-const BASE = 'http://localhost:3000'
 const rand = Math.floor(Math.random() * 1e6)
-const EMAIL = `live.test.${rand}@gmail.com`
+const EMAIL = `live.test.${rand}@example.com`
 const PASSWORD = 'TestPass123!'
 const FULL_NAME = 'Live Tester'
 

@@ -1,11 +1,12 @@
+// Run via the guarded runner: node tests/e2e/run.mjs tests/phase5-editor.spec.mjs
+import { BASE } from './e2e/guard.mjs'
 // Phase 5 editor polish: auto-numbering, subtitle, status badge, colored
 // dropdown options, private notes, hide-for-me, rundown menu, live extras.
 // Requires schema_phase5.sql applied.  Run:  node tests/phase5-editor.spec.mjs
 import { chromium } from 'playwright'
 
-const BASE = 'http://localhost:3000'
 const rand = Math.floor(Math.random() * 1e6)
-const EMAIL = `p5.test.${rand}@gmail.com`
+const EMAIL = `p5.test.${rand}@example.com`
 const PASSWORD = 'TestPass123!'
 
 const log = (...a) => console.log('•', ...a)

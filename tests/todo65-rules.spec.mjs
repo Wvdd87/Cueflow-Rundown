@@ -1,3 +1,5 @@
+// Run via the guarded runner: node tests/e2e/run.mjs tests/todo65-rules.spec.mjs
+import { BASE } from './e2e/guard.mjs'
 // Todo #65 — conditional rules: text-column condition -> background color +
 // badge action, reactive re-evaluation on a cell edit, manual-color
 // precedence (and the override toggle), rule active/inactive toggling, and
@@ -7,9 +9,8 @@
 
 import { chromium } from 'playwright'
 
-const BASE = 'http://localhost:3000'
 const rand = Math.floor(Math.random() * 1e6)
-const EMAIL = `todo65.test.${rand}@gmail.com`
+const EMAIL = `todo65.test.${rand}@example.com`
 const PASSWORD = 'TestPass123!'
 
 const log = (...a) => console.log('•', ...a)
