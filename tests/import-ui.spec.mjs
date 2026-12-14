@@ -54,10 +54,19 @@ try {
   await page.waitForTimeout(300)
   check(await tid('import-from-file-link').isVisible(), 'New rundown dialog shows "Import from file…"')
   await page.keyboard.press('Escape')
+  await page.waitForTimeout(300)
+
+  // An existing event to import into (created through the normal dashboard UI).
+  const EVENT_NAME = `Import target ${Math.floor(Math.random() * 1e4)}`
+  await page.getByRole('button', { name: /new event/i }).first().click()
+  await page.fill('#event-name', EVENT_NAME)
+  await page.locator('form button[type="submit"]').last().click()
+  await page.waitForTimeout(1500)
   await tid('dashboard-import').click()
   await page.waitForURL('**/import', { timeout: 15000 })
   check(await tid('import-page').isVisible(), '/import renders')
   await shot(page, '01-file-step')
+  check((await tid('import-event').count()) === 0, 'file step no longer asks for an event')
 
   console.log('File errors')
   await upload('notes.pdf', Buffer.from('%PDF-1.4'), 'application/pdf')
@@ -134,18 +143,72 @@ try {
   check(await tid('import-submit').isDisabled(), 'Import disabled with empty name')
   await tid('import-name').fill('Fixture NL (imported)')
 
+  // Target dialog: nothing preselected without a remembered event → confirm disabled
+  await page.evaluate(() => localStorage.removeItem('import:lastEvent'))
   await tid('import-submit').click()
-  check(await tid('import-submit').isDisabled(), 'Import button disabled right after click')
+  check(await tid('import-target-dialog').isVisible(), 'Import as new rundown opens the "which event" dialog')
+  check((await tid('import-target-event').inputValue()) === '', 'no event preselected without a remembered one')
+  check(await tid('import-confirm').isDisabled(), 'confirm disabled until a target is chosen')
+  const eventOpts = await tid('import-target-event').locator('option').allTextContents()
+  check(eventOpts.includes(EVENT_NAME) && eventOpts.includes('+ New event…'), 'dropdown lists team events and "+ New event…"')
+  await tid('import-target-event').selectOption({ label: EVENT_NAME })
+  check(await tid('import-confirm').isEnabled(), 'existing event selected → confirm enabled')
+  await tid('import-target-event').selectOption({ label: '+ New event…' })
+  check((await tid('import-target-new-name').inputValue()) === 'nl-semicolon-cp1252', 'new event name prefilled with file name without extension')
+  await tid('import-target-new-name').fill('   ')
+  check(await tid('import-confirm').isDisabled(), 'blank new event name → confirm disabled')
+  await tid('import-target-new-name').fill('Gala from spec')
+  check(await tid('import-confirm').isEnabled(), 'new event name filled → confirm enabled')
+  await shot(page, '05c-target-dialog')
+  await tid('import-target-cancel').click()
+  await page.waitForTimeout(300)
+  check((await tid('import-target-dialog').count()) === 0 && await tid('review-table').isVisible(), 'Cancel returns to the review screen')
+  check((await tid('import-done').count()) === 0 && (await tid('import-failed').count()) === 0, 'Cancel imports nothing')
+
+  // Remembered event is preselected (if it is still one of the team's events)
+  await tid('import-submit').click()
+  const optId = await tid('import-target-event').locator('option', { hasText: EVENT_NAME }).getAttribute('value')
+  await tid('import-target-cancel').click()
+  await page.evaluate((id) => localStorage.setItem('import:lastEvent', id), optId)
+  await tid('import-submit').click()
+  check((await tid('import-target-event').inputValue()) === optId, 'remembered event is preselected')
+  await page.evaluate(() => localStorage.setItem('import:lastEvent', 'not-a-team-event'))
+  await tid('import-target-cancel').click()
+  await tid('import-submit').click()
+  check((await tid('import-target-event').inputValue()) === '', 'stale remembered event is not preselected')
+
+  await tid('import-target-event').selectOption({ label: '+ New event…' })
+  await tid('import-confirm').click()
+  check(await tid('import-confirm').isDisabled(), 'confirm disabled right after click')
+  check(await tid('import-target-cancel').isDisabled(), 'Cancel disabled while importing')
   await page.waitForFunction(() => document.querySelector('[data-testid="import-failed"],[data-testid="import-done"]'), null, { timeout: 15000 })
   if (await tid('import-done').count()) {
     check(true, 'import succeeded (RPC is applied)')
     await shot(page, '06-done')
     const links = await page.getByTestId('import-warning-link').count()
     check(links > 0, 'summary has warning links')
+    if (await tid('import-done-event').count()) {
+      check((await tid('import-done-event').innerText()).includes('nl-semicolon-cp1252'), 'summary names the new event (phase 30 applied)')
+    } else {
+      check((await page.getByTestId('import-done').innerText()).includes('schema_phase30.sql'), 'phase 30 not applied → summary says the new event was not created')
+    }
+
+    // Second real import, into the existing event; it must be remembered afterwards
+    await page.getByRole('button', { name: /import another file/i }).click()
+    await uploadFixture('en-comma-12h.csv')
+    await tid('import-continue').click()
+    await tid('import-submit').click()
+    await tid('import-target-event').selectOption({ label: EVENT_NAME })
+    await tid('import-confirm').click()
+    await page.waitForFunction(() => document.querySelector('[data-testid="import-failed"],[data-testid="import-done"]'), null, { timeout: 15000 })
+    check((await tid('import-done-event').count()) && (await tid('import-done-event').innerText()).includes(EVENT_NAME), 'import into an existing event → summary names it')
+    check((await page.evaluate(() => localStorage.getItem('import:lastEvent'))) === optId, 'chosen event is remembered for next time')
   } else {
     const msg = await tid('import-failed').innerText()
     check(/set up on this database|function is missing/i.test(msg), 'RPC missing → friendly error (expected until SQL is applied)')
-    check(await tid('import-submit').isEnabled(), 'button re-enabled after failure for retry')
+    check(await tid('import-target-dialog').isVisible(), 'failure is shown in the dialog, which stays open')
+    check(await tid('import-confirm').isEnabled(), 'confirm re-enabled after failure for retry')
+    await tid('import-target-cancel').click()
     await shot(page, '06-failed')
   }
 
