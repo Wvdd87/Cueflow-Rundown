@@ -18,6 +18,8 @@ import { guessSettings, headersOf, initialSettings, isTemplateFile } from '@/lib
 import type { ColumnRole, ImportSettings, ImportWarning, RoleKind, RowOverrides, SourceSheet, SrcRow, TemplateColumn } from '@/lib/import/types'
 import { SettingsPanel, SourceGrid, SECTION } from './MappingPanel'
 import { PreviewTable, rowDomId } from './PreviewTable'
+import { ImportTargetDialog } from './ImportTargetDialog'
+import { eventNameFromFile, saveLastEvent, withTarget, type ImportTarget } from '@/lib/import/target'
 
 type Step = 'file' | 'map' | 'review' | 'done'
 interface Props {
@@ -31,7 +33,7 @@ const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)} MB`
 
 export function ImportWizard({ events, templates }: Props) {
   const [step, setStep] = useState<Step>('file')
-  const [eventId, setEventId] = useState('')
+  const [targetOpen, setTargetOpen] = useState(false)
   const [templateId, setTemplateId] = useState('')
   const templateColumns = useMemo(() => templates.find((t) => t.id === templateId)?.columns ?? [], [templates, templateId])
 
@@ -54,7 +56,7 @@ export function ImportWizard({ events, templates }: Props) {
   const [remembered, setRemembered] = useState<string | null>(null)
   const [presets, setPresets] = useState<Preset[]>([])
   const [highlight, setHighlight] = useState<string | null>(null)
-  const [done, setDone] = useState<{ id: string; stats: BuildResult['stats']; warnings: ImportWarning[] } | null>(null)
+  const [done, setDone] = useState<{ id: string; eventName: string | null; stats: BuildResult['stats']; warnings: ImportWarning[] } | null>(null)
   /** Idempotency key = the new rundown's id. Kept across retries of the same import. */
   const importKey = useRef<string | null>(null)
 
@@ -175,12 +177,12 @@ export function ImportWizard({ events, templates }: Props) {
   }
 
   // ── Import ─────────────────────────────────────────────────────────────────
-  const doImport = async () => {
+  const doImport = async (target: ImportTarget) => {
     if (!result || !settings || result.errors.length > 0 || busy) return
     setBusy('importing')
     setImportError(null)
     importKey.current ??= crypto.randomUUID()
-    const payload: ImportPayload = { rundown: { id: importKey.current, name: name.trim(), event_id: eventId || null }, ...result.payload }
+    const payload: ImportPayload = withTarget({ id: importKey.current, name: name.trim() }, result.payload, target)
     if (new Blob([JSON.stringify(payload)]).size > MAX_PAYLOAD_BYTES) {
       setBusy(null)
       return setImportError(`This import is larger than ${mb(MAX_PAYLOAD_BYTES)} of data. Untick rows or split the file.`)
@@ -193,8 +195,24 @@ export function ImportWizard({ events, templates }: Props) {
         ? "Import isn't set up on this database yet (the import_rundown function is missing)."
         : `Import failed: ${(error as { message: string }).message}. Nothing was created; you can try again.`)
     }
+    const id = data as unknown as string
+    let eventName = target.kind === 'new' ? target.name.trim() : events.find((e) => e.id === target.eventId)?.name ?? null
+    let warnings = result.warnings
+    if (target.kind === 'existing') saveLastEvent(target.eventId)
+    else {
+      // Remember the new event, and catch a database that still runs the phase-29
+      // function (it ignores new_event and would leave the rundown without event).
+      const { data: row } = await createClient().from('rundowns').select('event_id').eq('id', id).maybeSingle()
+      const evId = (row as { event_id: string | null } | null)?.event_id ?? null
+      if (evId) saveLastEvent(evId)
+      else {
+        eventName = null
+        warnings = [{ row: null, message: 'The new event was not created (the database import function is outdated; apply schema_phase30.sql). The rundown was imported without an event.' }, ...warnings]
+      }
+    }
     if (settings.headerRow !== null) saveMapping(headerSignature(headers), toSaved(headers, settings))
-    setDone({ id: data as unknown as string, stats: result.stats, warnings: result.warnings })
+    setDone({ id, eventName, stats: result.stats, warnings })
+    setTargetOpen(false)
     setStep('done')
     setBusy(null)
   }
@@ -210,7 +228,7 @@ export function ImportWizard({ events, templates }: Props) {
 
   const reset = () => {
     setStep('file'); setFile(null); setRows([]); setSettings(null); setOverrides(NO_OVERRIDES)
-    setDone(null); setImportError(null); setFileError(null); setSheets([]); importKey.current = null
+    setDone(null); setImportError(null); setFileError(null); setSheets([]); setTargetOpen(false); importKey.current = null
   }
 
   // ── Render ─────────────────────────────────────────────────────────────────
@@ -230,11 +248,8 @@ export function ImportWizard({ events, templates }: Props) {
         <FileStep
           busy={busy === 'reading'}
           error={fileError}
-          events={events}
           templates={templates}
-          eventId={eventId}
           templateId={templateId}
-          onEvent={setEventId}
           onTemplate={setTemplateId}
           onFile={onFile}
           onDownloadTemplate={downloadTemplate}
@@ -298,15 +313,6 @@ export function ImportWizard({ events, templates }: Props) {
               <label htmlFor="imp-name" className={FIELD_LABEL}>New rundown name</label>
               <input id="imp-name" data-testid="import-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={200} className={FIELD} />
             </div>
-            {events.length > 0 && (
-              <div className="w-full sm:w-[220px]">
-                <label htmlFor="imp-event-review" className={FIELD_LABEL}>Event</label>
-                <select id="imp-event-review" value={eventId} onChange={(e) => setEventId(e.target.value)} className={FIELD}>
-                  <option value="">No event</option>
-                  {events.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
-                </select>
-              </div>
-            )}
             <p className="text-[12px] text-[#9ba0ab] pb-2" data-testid="import-stats">
               <Stats stats={result.stats} warnings={result.warnings.length} />
             </p>
@@ -337,19 +343,26 @@ export function ImportWizard({ events, templates }: Props) {
             <button type="button" onClick={() => setStep('map')} disabled={busy === 'importing'} className={cn(BTN_SECONDARY, 'disabled:opacity-40')}>
               <ArrowLeft className="w-3.5 h-3.5" /> Mapping
             </button>
-            <div className="flex items-center gap-3 min-w-0">
-              {importError && <p data-testid="import-failed" role="alert" className="text-[12.5px] text-[#ff5a73] min-w-0">{importError}</p>}
-              <button
-                type="button"
-                data-testid="import-submit"
-                onClick={doImport}
-                disabled={busy === 'importing' || result.errors.length > 0 || !name.trim()}
-                className={cn(BTN_PRIMARY, 'shrink-0 disabled:cursor-not-allowed')}
-              >
-                {busy === 'importing' ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Importing…</> : 'Import as new rundown'}
-              </button>
-            </div>
+            <button
+              type="button"
+              data-testid="import-submit"
+              onClick={() => { setImportError(null); setTargetOpen(true) }}
+              disabled={busy === 'importing' || targetOpen || result.errors.length > 0 || !name.trim()}
+              className={cn(BTN_PRIMARY, 'shrink-0 disabled:opacity-40 disabled:cursor-not-allowed')}
+            >
+              Import as new rundown
+            </button>
           </footer>
+          <ImportTargetDialog
+            open={targetOpen}
+            onCancel={() => { setTargetOpen(false); setImportError(null) }}
+            events={events}
+            defaultNewName={eventNameFromFile(file.name)}
+            rundownName={name.trim()}
+            busy={busy === 'importing'}
+            error={importError}
+            onConfirm={doImport}
+          />
         </div>
       )}
 
@@ -358,6 +371,7 @@ export function ImportWizard({ events, templates }: Props) {
           <div className="max-w-xl mx-auto px-6 py-12" data-testid="import-done">
             <div className="flex items-center gap-2 text-[#18d986]"><Check className="w-5 h-5" /><p className={cn(SECTION, 'text-[#18d986]')}>Imported</p></div>
             <h2 className="mt-2 text-xl font-semibold text-[#eef0f3] break-words">{name}</h2>
+            {done.eventName && <p className="mt-0.5 text-[13px] text-[#c8c9d0] break-words" data-testid="import-done-event">in {done.eventName}</p>}
             <p className="mt-1 text-[13px] text-[#9ba0ab]" data-testid="import-summary"><Stats stats={done.stats} warnings={done.warnings.length} /></p>
             {done.warnings.length > 0 && (
               <div className="mt-6">
@@ -457,15 +471,12 @@ function WarningList({ warnings, onJump }: { warnings: ImportWarning[]; onJump: 
 }
 
 function FileStep({
-  busy, error, events, templates, eventId, templateId, onEvent, onTemplate, onFile, onDownloadTemplate,
+  busy, error, templates, templateId, onTemplate, onFile, onDownloadTemplate,
 }: {
   busy: boolean
   error: string | null
-  events: Props['events']
   templates: Props['templates']
-  eventId: string
   templateId: string
-  onEvent: (id: string) => void
   onTemplate: (id: string) => void
   onFile: (f: File) => void
   onDownloadTemplate: () => void
@@ -517,15 +528,6 @@ function FileStep({
             <select id="imp-template" data-testid="import-template" value={templateId} onChange={(e) => onTemplate(e.target.value)} className={FIELD}>
               <option value="">No template</option>
               {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-            </select>
-          </div>
-        )}
-        {events.length > 0 && (
-          <div>
-            <label htmlFor="imp-event" className={FIELD_LABEL}>Add to event <span className="text-[#5a5c66] normal-case tracking-normal">(optional)</span></label>
-            <select id="imp-event" data-testid="import-event" value={eventId} onChange={(e) => onEvent(e.target.value)} className={FIELD}>
-              <option value="">No event</option>
-              {events.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
             </select>
           </div>
         )}
