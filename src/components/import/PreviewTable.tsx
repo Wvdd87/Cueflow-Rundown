@@ -112,7 +112,7 @@ function Row({
       className={cn(
         heading ? 'bg-[#15151b]' : 'bg-[#0c0c11]',
         dim && 'opacity-40',
-        highlighted && 'outline outline-2 -outline-offset-2 outline-[#f0a838]',
+        highlighted && 'outline-2 -outline-offset-2 outline-[#f0a838]',
       )}
     >
       {editable && (

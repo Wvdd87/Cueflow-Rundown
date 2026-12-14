@@ -128,8 +128,10 @@ export function ImportWizard({ events, templates }: Props) {
         grid = await readCsv(bytes, enc, null)
       } else {
         const all = (await parseXlsx(bytes.slice().buffer)).map((s) => ({ ...s, rows: normalizeGrid(s.rows) }))
-        const first = all.findIndex((s) => s.rows.some((r) => r.some((c) => c.text.trim())))
-        if (first < 0) throw new Error('empty')
+        // Open the sheet with the most filled cells (a cover/notes sheet often comes first).
+        const filled = all.map((s) => s.rows.reduce((n, r) => n + r.filter((c) => c.text.trim()).length, 0))
+        const first = filled.indexOf(Math.max(0, ...filled))
+        if (first < 0 || filled[first] === 0) throw new Error('empty')
         setSheets(all); setSheetIndex(first)
         grid = all[first].rows
       }
@@ -165,7 +167,8 @@ export function ImportWizard({ events, templates }: Props) {
     setRows((g) => g.map((r, i) => (i === src ? r.map((c, j) => (j === col ? { text: value } : c)) : r)))
 
   const jumpTo = (w: ImportWarning) => {
-    const row = result?.preview.find((p) => p.cueId === w.cueId) ?? result?.preview.find((p) => p.src === w.row)
+    const row = (w.cueId ? result?.preview.find((p) => p.cueId === w.cueId) : undefined)
+      ?? (w.row != null ? result?.preview.find((p) => p.src === w.row && !p.synthetic) : undefined)
     if (!row) return
     setHighlight(null)
     requestAnimationFrame(() => setHighlight(rowDomId(row.src, row.synthetic)))
@@ -273,7 +276,16 @@ export function ImportWizard({ events, templates }: Props) {
             </div>
             <footer className="shrink-0 flex items-center justify-between gap-2 px-4 py-3 border-t border-[#1d1d24] bg-[#0b0b10]">
               <button type="button" onClick={reset} className={BTN_SECONDARY}>Choose another file</button>
-              <button type="button" data-testid="import-continue" onClick={() => setStep('review')} className={BTN_PRIMARY}>Continue to review</button>
+              <button
+                type="button"
+                data-testid="import-continue"
+                disabled={result.errors.length > 0}
+                title={result.errors.length > 0 ? 'Fix the errors above first' : undefined}
+                onClick={() => setStep('review')}
+                className={cn(BTN_PRIMARY, 'disabled:opacity-40 disabled:cursor-default')}
+              >
+                Continue to review
+              </button>
             </footer>
           </div>
         </div>
