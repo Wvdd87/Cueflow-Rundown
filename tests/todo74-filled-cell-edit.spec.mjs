@@ -1,3 +1,5 @@
+// Run via the guarded runner: node tests/e2e/run.mjs tests/todo74-filled-cell-edit.spec.mjs
+import { BASE } from './e2e/guard.mjs'
 // Todo #74 — clicking a NON-EMPTY cell (custom richtext column or private note)
 // must enter edit mode. Regression: a synchronous focusedCell update in the
 // row's onClickCapture re-rendered the cell mid-click and swallowed the bubble
@@ -5,9 +7,8 @@
 // focus ring (Space still worked, a plain click did not). Fixed by deferring the
 // grid-focus update. Run: node tests/todo74-filled-cell-edit.spec.mjs
 import { chromium } from 'playwright'
-const BASE = 'http://localhost:3000'
 const rand = Math.floor(Math.random() * 1e6)
-const EMAIL = `todo74.${rand}@gmail.com`
+const EMAIL = `todo74.${rand}@example.com`
 const PASSWORD = 'TestPass123!'
 const log = (...a) => console.log('•', ...a)
 let pass = 0, fail = 0

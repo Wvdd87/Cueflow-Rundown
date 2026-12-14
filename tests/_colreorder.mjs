@@ -1,7 +1,8 @@
+// Run via the guarded runner: node tests/e2e/run.mjs tests/_colreorder.mjs
+import { BASE } from './e2e/guard.mjs'
 import { chromium } from 'playwright'
-const BASE='http://localhost:3000'
 const rand=Math.floor(Math.random()*1e6)
-const EMAIL=`cr.${rand}@gmail.com`, PW='TestPass123!'
+const EMAIL=`cr.${rand}@example.com`, PW='TestPass123!'
 const ok=m=>console.log('  ✅',m), warn=m=>console.log('  ⚠️ ',m)
 const b=await chromium.launch({headless:true})
 const p=await (await b.newContext({viewport:{width:1300,height:820}})).newPage()

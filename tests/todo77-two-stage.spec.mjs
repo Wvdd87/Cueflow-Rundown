@@ -1,10 +1,11 @@
+// Run via the guarded runner: node tests/e2e/run.mjs tests/todo77-two-stage.spec.mjs
+import { BASE } from './e2e/guard.mjs'
 // Cell interaction model: clicking directly IN a text field enters edit mode
 // immediately; clicking the cell area OUTSIDE the field only selects it.
 // Run: node tests/todo77-two-stage.spec.mjs
 import { chromium } from 'playwright'
-const BASE = 'http://localhost:3000'
 const rand = Math.floor(Math.random() * 1e6)
-const EMAIL = `todo77.${rand}@gmail.com`
+const EMAIL = `todo77.${rand}@example.com`
 const PASSWORD = 'TestPass123!'
 const log = (...a) => console.log('•', ...a)
 let pass = 0, fail = 0

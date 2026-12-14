@@ -1,10 +1,11 @@
+// Run via the guarded runner: node tests/e2e/run.mjs tests/group-color.spec.mjs
+import { BASE } from './e2e/guard.mjs'
 // Group header colour: a group header can be given a background colour from
 // its options menu (same palette as cues), the band turns that colour, its text
 // stays readable, child cues pick up the accent, and it survives a reload.
 // Run: node tests/group-color.spec.mjs   (dev server on localhost:3000)
 import { chromium } from 'playwright'
-const BASE = 'http://localhost:3000'
-const EMAIL = `groupcolor.${Math.floor(Math.random() * 1e6)}@gmail.com`
+const EMAIL = `groupcolor.${Math.floor(Math.random() * 1e6)}@example.com`
 let pass = 0, fail = 0
 const check = (c, m) => { if (c) { pass++; console.log('  ✅', m) } else { fail++; console.log('  ❌', m) } }
 

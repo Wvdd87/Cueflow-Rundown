@@ -1,3 +1,5 @@
+// Run via the guarded runner: node tests/e2e/run.mjs tests/script-export-share.spec.mjs
+import { BASE } from './e2e/guard.mjs'
 // Optional script text in exports and read-only share links.
 //  - Rundown menu → "Export…" dialog: choose PDF / CSV + "Include script text".
 //  - Export routes include scripts only with ?scripts=1.
@@ -5,8 +7,7 @@
 //    script text is not even sent to the viewer (needs schema_phase27.sql).
 // Run: node tests/script-export-share.spec.mjs   (dev server on localhost:3000)
 import { chromium } from 'playwright'
-const BASE = 'http://localhost:3000'
-const EMAIL = `scriptexport.${Math.floor(Math.random() * 1e6)}@gmail.com`
+const EMAIL = `scriptexport.${Math.floor(Math.random() * 1e6)}@example.com`
 const SCRIPT_1 = 'Welcome to the gala'
 const SCRIPT_2 = 'Please take your seats'
 let pass = 0, fail = 0, skipped = 0

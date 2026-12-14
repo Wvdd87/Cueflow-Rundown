@@ -1,10 +1,11 @@
+// Run via the guarded runner: node tests/e2e/run.mjs tests/phase10-share.spec.mjs
+import { BASE } from './e2e/guard.mjs'
 // Read-only sharing: create a link, open it unauthenticated, see the rundown.
 // Requires schema_phase10.sql. Run:  node tests/phase10-share.spec.mjs
 import { chromium } from 'playwright'
 
-const BASE = 'http://localhost:3000'
 const rand = Math.floor(Math.random() * 1e6)
-const EMAIL = `share.test.${rand}@gmail.com`
+const EMAIL = `share.test.${rand}@example.com`
 const PASSWORD = 'TestPass123!'
 
 const log = (...a) => console.log('•', ...a)

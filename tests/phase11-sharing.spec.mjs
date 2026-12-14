@@ -1,10 +1,11 @@
+// Run via the guarded runner: node tests/e2e/run.mjs tests/phase11-sharing.spec.mjs
+import { BASE } from './e2e/guard.mjs'
 // Sharing v2: per-link visible columns + live progress sync to the read-only link.
 // Requires schema_phase11.sql. Run:  node tests/phase11-sharing.spec.mjs
 import { chromium } from 'playwright'
 
-const BASE = 'http://localhost:3000'
 const rand = Math.floor(Math.random() * 1e6)
-const EMAIL = `sh2.test.${rand}@gmail.com`
+const EMAIL = `sh2.test.${rand}@example.com`
 const PASSWORD = 'TestPass123!'
 
 const log = (...a) => console.log('•', ...a)

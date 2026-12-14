@@ -1,11 +1,12 @@
+// Run via the guarded runner: node tests/e2e/run.mjs tests/run-show-loading.spec.mjs
+import { BASE } from './e2e/guard.mjs'
 // "Run show" click feedback: the button flips to a spinner + "Starting…" and
 // disables on the next frame after the click (before the take-control server
 // action returns), ignores repeat clicks, stays in that state until live mode
 // is on, and is restored with an error toast if starting fails.
 // Run: node tests/run-show-loading.spec.mjs   (dev server on localhost:3000)
 import { chromium } from 'playwright'
-const BASE = 'http://localhost:3000'
-const EMAIL = `runshow.${Math.floor(Math.random() * 1e6)}@gmail.com`
+const EMAIL = `runshow.${Math.floor(Math.random() * 1e6)}@example.com`
 let pass = 0, fail = 0
 const check = (c, m) => { if (c) { pass++; console.log('  ✅', m) } else { fail++; console.log('  ❌', m) } }
 

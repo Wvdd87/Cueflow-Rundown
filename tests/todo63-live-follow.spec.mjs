@@ -1,3 +1,5 @@
+// Run via the guarded runner: node tests/e2e/run.mjs tests/todo63-live-follow.spec.mjs
+import { BASE } from './e2e/guard.mjs'
 // Todo #63 — Simplify the LIVE/FOLLOW indicator system in the read-only Run
 // Show view: no header FOLLOW/FOLLOWING toggle, a static (non-blinking) LIVE
 // dot, and the floating "Jump to current cue" button as the sole follow control.
@@ -5,9 +7,8 @@
 
 import { chromium } from 'playwright'
 
-const BASE = 'http://localhost:3000'
 const rand = Math.floor(Math.random() * 1e6)
-const EMAIL = `todo63.test.${rand}@gmail.com`
+const EMAIL = `todo63.test.${rand}@example.com`
 const PASSWORD = 'TestPass123!'
 
 const log = (...a) => console.log('•', ...a)

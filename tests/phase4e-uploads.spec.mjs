@@ -1,3 +1,5 @@
+// Run via the guarded runner: node tests/e2e/run.mjs tests/phase4e-uploads.spec.mjs
+import { BASE } from './e2e/guard.mjs'
 // Phase 4e: inline image + file attachment uploads to Supabase storage.
 // Requires schema_phase4.sql (cell-attachments bucket). Run:
 //   node tests/phase4e-uploads.spec.mjs
@@ -6,9 +8,8 @@ import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
-const BASE = 'http://localhost:3000'
 const rand = Math.floor(Math.random() * 1e6)
-const EMAIL = `p4e.test.${rand}@gmail.com`
+const EMAIL = `p4e.test.${rand}@example.com`
 const PASSWORD = 'TestPass123!'
 
 const log = (...a) => console.log('•', ...a)

@@ -1,12 +1,13 @@
+// Run via the guarded runner: node tests/e2e/run.mjs tests/todo7-rundown-settings.spec.mjs
+import { BASE } from './e2e/guard.mjs'
 // Todo #7 — Rundown settings: Display (time format) and Numbering tabs
 // Run with:  node tests/todo7-rundown-settings.spec.mjs
 // Requires dev server on localhost:3000 AND the phase12 migration applied.
 
 import { chromium } from 'playwright'
 
-const BASE = 'http://localhost:3000'
 const rand = Math.floor(Math.random() * 1e6)
-const EMAIL = `todo7.test.${rand}@gmail.com`
+const EMAIL = `todo7.test.${rand}@example.com`
 const PASSWORD = 'TestPass123!'
 
 const log = (...a) => console.log('•', ...a)

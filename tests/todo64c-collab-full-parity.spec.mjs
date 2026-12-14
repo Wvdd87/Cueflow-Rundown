@@ -1,3 +1,5 @@
+// Run via the guarded runner: node tests/e2e/run.mjs tests/todo64c-collab-full-parity.spec.mjs
+import { BASE } from './e2e/guard.mjs'
 // Todo #64, full-editor-parity round — collaborators get the real
 // RundownEditor: reorder/resize/rename columns, reorder/recolor/duplicate/
 // add cues, scripts, durations, not-final, group/ungroup, private notes
@@ -11,9 +13,8 @@ import path from 'path'
 import { fileURLToPath } from 'url'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
-const BASE = 'http://localhost:3000'
 const rand = Math.floor(Math.random() * 1e6)
-const EMAIL = `todo64c.test.${rand}@gmail.com`
+const EMAIL = `todo64c.test.${rand}@example.com`
 const PASSWORD = 'TestPass123!'
 
 const log = (...a) => console.log('•', ...a)

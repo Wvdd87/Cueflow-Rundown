@@ -1,10 +1,11 @@
+// Run via the guarded runner: node tests/e2e/run.mjs tests/todo74b-shift-select.spec.mjs
+import { BASE } from './e2e/guard.mjs'
 // Shift-selecting cells must NOT also start a native text selection (which
 // blue-highlighted the cell text), and must not open the editor — while a plain
 // click still edits. Run: node tests/todo74b-shift-select.spec.mjs
 import { chromium } from 'playwright'
-const BASE = 'http://localhost:3000'
 const rand = Math.floor(Math.random() * 1e6)
-const EMAIL = `todo74b.${rand}@gmail.com`
+const EMAIL = `todo74b.${rand}@example.com`
 const PASSWORD = 'TestPass123!'
 const log = (...a) => console.log('•', ...a)
 let pass = 0, fail = 0

@@ -1,11 +1,12 @@
+// Run via the guarded runner: node tests/e2e/run.mjs tests/phase6-batch-groups.spec.mjs
+import { BASE } from './e2e/guard.mjs'
 // Phase 6: batch selection + cue grouping.
 // Requires schema_phase6.sql (cues.group_id). Run:
 //   node tests/phase6-batch-groups.spec.mjs
 import { chromium } from 'playwright'
 
-const BASE = 'http://localhost:3000'
 const rand = Math.floor(Math.random() * 1e6)
-const EMAIL = `p6.test.${rand}@gmail.com`
+const EMAIL = `p6.test.${rand}@example.com`
 const PASSWORD = 'TestPass123!'
 
 const log = (...a) => console.log('•', ...a)

@@ -1,15 +1,13 @@
+// Run via the guarded runner: node tests/e2e/run.mjs tests/script-visible-width.spec.mjs
+import { BASE, SB, ANON } from './e2e/guard.mjs'
 // Script drawers and group/heading bands are constrained to the visible width
 // of the rundown scroll container: text wraps inside the window, stays put when
 // the grid scrolls sideways, and script blocks span the full visible width.
 // Run: node tests/script-visible-width.spec.mjs   (dev server on localhost:3000)
 import { chromium } from 'playwright'
-import { readFile } from 'node:fs/promises'
-const BASE = 'http://localhost:3000'
-const EMAIL = `scriptw.${Math.floor(Math.random() * 1e6)}@gmail.com`
+const EMAIL = `scriptw.${Math.floor(Math.random() * 1e6)}@example.com`
 let pass = 0, fail = 0
 const check = (c, m) => { if (c) { pass++; console.log('  ✅', m) } else { fail++; console.log('  ❌', m) } }
-const env = Object.fromEntries((await readFile('.env.local', 'utf8')).split('\n').filter((l) => l.includes('=')).map((l) => [l.slice(0, l.indexOf('=')).trim(), l.slice(l.indexOf('=') + 1).trim().replace(/^["']|["']$/g, '')]))
-const SB = env.NEXT_PUBLIC_SUPABASE_URL, ANON = env.NEXT_PUBLIC_SUPABASE_ANON_KEY
 
 const browser = await chromium.launch({ headless: true })
 const newPage = async () => { const p = await (await browser.newContext({ viewport: { width: 900, height: 900 } })).newPage(); p.on('pageerror', (e) => console.log('  [pageerror]', e.message)); return p }

@@ -1,10 +1,11 @@
+// Run via the guarded runner: node tests/e2e/run.mjs tests/phase4-mentions-vars.spec.mjs
+import { BASE } from './e2e/guard.mjs'
 // Phase 4d: @-mentions + $-variables (requires schema_phase4.sql applied).
 // Run with:  node tests/phase4-mentions-vars.spec.mjs
 import { chromium } from 'playwright'
 
-const BASE = 'http://localhost:3000'
 const rand = Math.floor(Math.random() * 1e6)
-const EMAIL = `p4mv.test.${rand}@gmail.com`
+const EMAIL = `p4mv.test.${rand}@example.com`
 const PASSWORD = 'TestPass123!'
 
 const log = (...a) => console.log('•', ...a)
