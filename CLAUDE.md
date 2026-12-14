@@ -9,10 +9,12 @@ npm run dev      # start dev server (Next.js, localhost:3000)
 npm run build    # production build
 npm run start    # run production build
 
-# Playwright tests (standalone scripts, no test runner)
-node tests/live-mode.spec.mjs
-node tests/phase4-cells.spec.mjs
-# etc. — requires the dev server to be running on localhost:3000
+# Playwright browser specs — ONLY through the guarded runner, against a separate
+# TEST Supabase project (never production; see docs/import.md → "Running the browser tests safely").
+# The runner builds/starts its own app server and deletes its test accounts afterwards.
+E2E_ALLOW_WRITES=1 E2E_SUPABASE_URL=… E2E_SUPABASE_ANON_KEY=… E2E_SUPABASE_SERVICE_ROLE_KEY=… \
+  node tests/e2e/run.mjs tests/live-mode.spec.mjs [more specs…]
+# Running a spec directly (node tests/x.spec.mjs) is refused by tests/e2e/guard.mjs.
 ```
 
 There is no lint or type-check script in package.json. Run `npx tsc --noEmit` for type checking.

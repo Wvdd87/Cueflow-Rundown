@@ -89,3 +89,75 @@ Rundowns that were already imported are ordinary rundowns and stay.
   npx vitest run --config tests/db/vitest.db.mts   # writes fixture payloads to the temp dir
   node tests/db/import-rpc.pglite.mjs
   ```
+
+## Running the browser tests safely
+
+The Playwright specs in `tests/*.spec.mjs` sign up throwaway accounts and create teams, events and rundowns. **They must never run against production.** They therefore only run through the guarded runner, which refuses to start unless every check below passes.
+
+### One-time setup: a separate test Supabase project
+
+1. Create a **separate** Supabase project, for example "Cueflow test". Never use the production project.
+2. Apply all `supabase/schema*.sql` files to it, in number order.
+3. In its **Authentication → Providers → Email** settings, turn off "Confirm email", so the specs can sign up and continue straight away.
+4. Copy its URL, anon key and service-role key. Keep them in your shell or a password manager, **not** in `.env.local` and not in the repo.
+
+### Running
+
+```bash
+E2E_ALLOW_WRITES=1 \
+E2E_SUPABASE_URL=https://<test-project>.supabase.co \
+E2E_SUPABASE_ANON_KEY=<test anon key> \
+E2E_SUPABASE_SERVICE_ROLE_KEY=<test service-role key> \
+node tests/e2e/run.mjs tests/import-ui.spec.mjs [more specs…]
+```
+
+Optional: `E2E_PORT` (default 3999; the flag-off server uses the next port up).
+
+### What the runner checks (in this order, before any account is created)
+
+1. `E2E_ALLOW_WRITES=1` is set, as an explicit opt-in.
+2. `E2E_SUPABASE_URL` is not the production project. `tests/e2e/target.mjs` keeps a SHA-256 hash of the production host, so the URL itself is not in this public repo. The URL must also differ from the project in `.env.local`.
+3. The service-role key works against that project. The runner needs it for cleanup, and only the runner gets it; the app and the specs never do.
+4. It runs `next build` with the test project's URL and anon key injected, then scans every built chunk. The **only** Supabase host in the build must be the test host, or it stops.
+5. It starts two app servers from that build, one with `IMPORT_ENABLED=1` and one without, and runs the specs against them.
+
+Each spec imports `tests/e2e/guard.mjs` first. The guard exits unless the spec was started by the runner (it checks a random token in a gitignored lock file) and unless the target passes the same checks. Running `node tests/some.spec.mjs` directly is refused.
+
+### Cleanup
+
+When the run ends, the runner deletes every account it created. This also happens after a failing spec, a crash or Ctrl-C. It selects accounts that both:
+
+- match the test email pattern `<prefix>.<number>@example.com`, and
+- were created after the run started.
+
+For each account it:
+
+1. deletes that account's attachment files from the `cell-attachments` bucket, since storage does not cascade;
+2. deletes the auth user, which cascades to its profile, its team, and the team's events, rundowns, cues, columns, cells, notes and share links;
+3. checks that no team owned by the account remains.
+
+It prints counts only, never emails, keys or URLs.
+
+Note that the runner rebuilds `.next` against the test project. Run `npm run build` again before using `npm run start` normally. `npm run dev` is not affected.
+
+### Removing test data that older runs left in production
+
+Before this guard existed, spec runs signed up accounts in the production project with addresses `<prefix>.<number>@gmail.com`, for example `importui.123456@gmail.com` or `todo61.test.4242@gmail.com`. Find them with the read-only queries in `supabase/maintenance/find-test-data.sql` (accounts, what cascades, safety checks, storage files), then:
+
+1. **Check that deleting is safe:**
+   - no team owned by a test account may have a non-test member;
+   - no test account may own events or rundowns in someone else's team. Such a row would make the user delete fail, because `events.created_by` and `rundowns.created_by` do not cascade.
+2. **Storage first.** Attachment files do not cascade. Delete the `cell-attachments/<rundown id>/` folders listed by query 4, using Supabase **Storage** in the dashboard. Supabase blocks deleting storage rows with SQL.
+3. **Then the teams, then the accounts. The order matters.** `events.created_by` and `rundowns.created_by` do not cascade, so deleting a user who still has events or rundowns **fails** with `events_created_by_fkey`. Do it in two steps in the SQL editor:
+   - Run the first statement in the block below.
+   - Check the counts.
+   - Then run the second statement.
+
+   You can also delete the accounts in **Authentication → Users** once their teams are gone.
+   ```sql
+   -- Paste the `create temporary view test_accounts …` statement from
+   -- supabase/maintenance/find-test-data.sql above these lines, in the same run.
+   delete from public.teams where owner_id in (select id from test_accounts);  -- cascades events → rundowns → cues, columns, cells, notes, shares, links
+   delete from auth.users  where id       in (select id from test_accounts);  -- cascades profiles, private_notes
+   ```
+4. **Run `find-test-data.sql` again.** It should return no rows.
