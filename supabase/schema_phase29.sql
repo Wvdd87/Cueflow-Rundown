@@ -179,8 +179,14 @@ begin
   end if;
 
   -- ── Write (RLS applies to every statement) ───────────────────────────
-  insert into rundowns (id, name, team_id, event_id, created_by)
-  values (v_rid, v_name, v_team, v_event, uid);
+  -- A key used in another team is invisible here (RLS), so the lookup above
+  -- misses it and the primary key catches it instead.
+  begin
+    insert into rundowns (id, name, team_id, event_id, created_by)
+    values (v_rid, v_name, v_team, v_event, uid);
+  exception when unique_violation then
+    raise exception 'Import key already used' using errcode = '23505';
+  end;
 
   insert into columns (id, rundown_id, name, col_type, position, width, options, option_colors)
   select c.id, v_rid, btrim(c.name), c.col_type, coalesce(c.position, 0), c.width, c.options, c.option_colors
