@@ -51,3 +51,5 @@ todo.md
 
 # graphify
 graphify-out/
+# Real import files for local testing (never commit customer data)
+tests/fixtures/private/
