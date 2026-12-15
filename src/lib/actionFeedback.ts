@@ -294,6 +294,17 @@ export function timingEnabled(): boolean {
 
 /** Log `[timing] <action> <ms>ms` for every call (action name and duration
  *  only: never arguments, results, ids, keys or URLs). */
+/** " server: auth 12 insert 30 …" when an action returned `serverTiming`
+ *  (stage → ms, measured from the action's start on the server). */
+export function serverTimingOf(r: unknown): string {
+  const t = r && typeof r === 'object' ? (r as { serverTiming?: unknown }).serverTiming : undefined
+  if (!t || typeof t !== 'object') return ''
+  const parts = Object.entries(t as Record<string, unknown>)
+    .filter(([, v]) => typeof v === 'number')
+    .map(([k, v]) => `${k} ${v}`)
+  return parts.length ? ` (server: ${parts.join(', ')}ms)` : ''
+}
+
 export function timeActions<A extends object>(actions: A, log: (line: string) => void = (l) => console.info(l)): A {
   const out = {} as Record<string, unknown>
   for (const [name, fn] of Object.entries(actions)) {
@@ -301,15 +312,16 @@ export function timeActions<A extends object>(actions: A, log: (line: string) =>
     out[name] = async (...args: unknown[]) => {
       const t0 = performance.now()
       let ok = true
+      let r: unknown
       try {
-        const r = await (fn as (...a: unknown[]) => Promise<unknown>)(...args)
+        r = await (fn as (...a: unknown[]) => Promise<unknown>)(...args)
         ok = !errorOf(r)
         return r
       } catch (e) {
         ok = false
         throw e
       } finally {
-        if (timingEnabled()) log(`[timing] ${name} ${Math.round(performance.now() - t0)}ms${ok ? '' : ' (failed)'}`)
+        if (timingEnabled()) log(`[timing] ${name} ${Math.round(performance.now() - t0)}ms${ok ? '' : ' (failed)'}${serverTimingOf(r)}`)
       }
     }
   }
