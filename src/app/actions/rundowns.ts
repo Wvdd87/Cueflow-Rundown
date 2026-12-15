@@ -3,12 +3,13 @@
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
+import { verifiedUser } from '@/lib/supabase/auth'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Rundown, Column, Cue, RundownRule } from '@/lib/supabase/types'
 
 async function getTeamId() {
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { data: { user } } = await verifiedUser(supabase)
   if (!user) throw new Error('Unauthorized')
 
   const { data } = await supabase
@@ -22,25 +23,44 @@ async function getTeamId() {
   return { supabase, teamId: profile.team_id, userId: user.id }
 }
 
-/** Deep-copy a rundown's columns, cues (incl. groups) and cells into another. */
+/** Deep-copy a rundown's columns, cues (incl. groups) and cells into another.
+ *  New ids are generated here, so everything is written in bulk: 3 rounds of
+ *  parallel queries instead of one insert per column and per cue. The cue
+ *  insert is a single statement, so group headings and their members (which
+ *  reference them) can be inserted together. Copies the same fields as before. */
 async function copyRundownContents(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   supabase: SupabaseClient<any>,
   sourceId: string,
   targetId: string
+): Promise<string | null> {
+  try {
+    await copyContents(supabase, sourceId, targetId)
+    return null
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err)
+  }
+}
+
+async function copyContents(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: SupabaseClient<any>,
+  sourceId: string,
+  targetId: string
 ) {
-  // Columns (skip trashed ones — copying them would revive deleted columns)
-  const { data: colData } = await supabase
-    .from('columns')
-    .select('*')
-    .eq('rundown_id', sourceId)
-    .is('deleted_at', null)
-    .order('position', { ascending: true })
-  const colMap = new Map<string, string>()
-  for (const c of (colData ?? []) as Column[]) {
-    const { data: nc } = await supabase
-      .from('columns')
-      .insert({
+  // Skip trashed columns/cues: a copy never revives what the user deleted.
+  const [{ data: colData }, { data: cueData }] = await Promise.all([
+    supabase.from('columns').select('*').eq('rundown_id', sourceId).is('deleted_at', null).order('position', { ascending: true }),
+    supabase.from('cues').select('*').eq('rundown_id', sourceId).is('deleted_at', null).order('position', { ascending: true }),
+  ])
+  const srcCols = (colData ?? []) as Column[]
+  const srcCues = (cueData ?? []) as Cue[]
+  const colMap = new Map(srcCols.map((c) => [c.id, crypto.randomUUID()]))
+  const cueMap = new Map(srcCues.map((c) => [c.id, crypto.randomUUID()]))
+
+  const colInsert = srcCols.length
+    ? supabase.from('columns').insert(srcCols.map((c) => ({
+        id: colMap.get(c.id),
         rundown_id: targetId,
         name: c.name,
         col_type: c.col_type,
@@ -48,30 +68,16 @@ async function copyRundownContents(
         width: c.width,
         options: c.options,
         option_colors: c.option_colors,
-      } as never)
-      .select('id')
-      .single()
-    if (nc) colMap.set(c.id, (nc as { id: string }).id)
-  }
-
-  // Cues (group_id remapped in a second pass; skip trashed ones so a copy
-  // never revives cues the user deleted in the source rundown)
-  const { data: cueData } = await supabase
-    .from('cues')
-    .select('*')
-    .eq('rundown_id', sourceId)
-    .is('deleted_at', null)
-    .order('position', { ascending: true })
-  const srcCues = (cueData ?? []) as Cue[]
-  const cueMap = new Map<string, string>()
-  for (const cu of srcCues) {
-    const { data: ncu } = await supabase
-      .from('cues')
-      .insert({
+      })) as never)
+    : Promise.resolve({ error: null })
+  const cueInsert = srcCues.length
+    ? supabase.from('cues').insert(srcCues.map((cu) => ({
+        id: cueMap.get(cu.id),
         rundown_id: targetId,
         position: cu.position,
         cue_number: cu.cue_number,
         cue_type: cu.cue_type,
+        group_id: cu.group_id && cueMap.has(cu.group_id) ? cueMap.get(cu.group_id) : null,
         title: cu.title,
         subtitle: cu.subtitle,
         start_type: cu.start_type,
@@ -80,40 +86,21 @@ async function copyRundownContents(
         duration_ms: cu.duration_ms,
         background_color: cu.background_color,
         locked: cu.locked,
-      } as never)
-      .select('id')
-      .single()
-    if (ncu) cueMap.set(cu.id, (ncu as { id: string }).id)
-  }
-  for (const cu of srcCues) {
-    if (cu.group_id && cueMap.has(cu.group_id) && cueMap.has(cu.id)) {
-      await supabase
-        .from('cues')
-        .update({ group_id: cueMap.get(cu.group_id) } as never)
-        .eq('id', cueMap.get(cu.id))
-    }
-  }
+      })) as never)
+    : Promise.resolve({ error: null })
+  const cellSelect = srcCues.length && srcCols.length
+    ? supabase.from('cells').select('cue_id, column_id, content').in('cue_id', srcCues.map((c) => c.id))
+    : Promise.resolve({ data: [] as unknown[], error: null })
+  const [colRes, cueRes, { data: cellData }] = await Promise.all([colInsert, cueInsert, cellSelect])
+  if (colRes.error) throw new Error(colRes.error.message)
+  if (cueRes.error) throw new Error(cueRes.error.message)
 
-  // Cells
-  if (cueMap.size > 0 && colMap.size > 0) {
-    const { data: cellData } = await supabase
-      .from('cells')
-      .select('cue_id, column_id, content')
-      .in('cue_id', srcCues.map((c) => c.id))
-    const inserts = ((cellData ?? []) as {
-      cue_id: string
-      column_id: string
-      content: string | null
-    }[])
-      .filter((ce) => cueMap.has(ce.cue_id) && colMap.has(ce.column_id))
-      .map((ce) => ({
-        cue_id: cueMap.get(ce.cue_id),
-        column_id: colMap.get(ce.column_id),
-        content: ce.content,
-      }))
-    if (inserts.length > 0) {
-      await supabase.from('cells').insert(inserts as never)
-    }
+  const inserts = ((cellData ?? []) as { cue_id: string; column_id: string; content: string | null }[])
+    .filter((ce) => cueMap.has(ce.cue_id) && colMap.has(ce.column_id))
+    .map((ce) => ({ cue_id: cueMap.get(ce.cue_id), column_id: colMap.get(ce.column_id), content: ce.content }))
+  if (inserts.length > 0) {
+    const { error } = await supabase.from('cells').insert(inserts as never)
+    if (error) throw new Error(error.message)
   }
 }
 
@@ -145,7 +132,8 @@ export async function createRundown(formData: FormData) {
 
   // Seed from a chosen template (deep copy of its columns/cues/cells)
   if (templateId && row?.id) {
-    await copyRundownContents(supabase, templateId, row.id)
+    const copyError = await copyRundownContents(supabase, templateId, row.id)
+    if (copyError) return { error: `Copy failed: ${copyError}` }
   }
 
   revalidatePath('/dashboard')
@@ -158,7 +146,8 @@ export async function createRundown(formData: FormData) {
 }
 
 /** Save an existing rundown as a reusable template (deep copy). */
-export async function saveAsTemplate(id: string) {
+/** `revalidate: false` when called from the editor (see renameRundown). */
+export async function saveAsTemplate(id: string, opts: { revalidate?: boolean } = {}) {
   const { supabase, teamId, userId } = await getTeamId()
 
   const { data: src } = await supabase
@@ -182,8 +171,9 @@ export async function saveAsTemplate(id: string) {
     .single()
   if (error) return { error: error.message }
 
-  await copyRundownContents(supabase, id, (nr as { id: string }).id)
-  revalidatePath('/dashboard')
+  const copyError = await copyRundownContents(supabase, id, (nr as { id: string }).id)
+  if (copyError) return { error: `Copy failed: ${copyError}` }
+  if (opts.revalidate !== false) revalidatePath('/dashboard')
   return { success: true }
 }
 
@@ -214,7 +204,8 @@ export async function createFromTemplate(templateId: string) {
   if (error) return { error: error.message }
 
   const newId = (nr as { id: string }).id
-  await copyRundownContents(supabase, templateId, newId)
+  const copyError = await copyRundownContents(supabase, templateId, newId)
+  if (copyError) return { error: `Copy failed: ${copyError}` }
   revalidatePath('/dashboard')
   redirect(`/rundown/${newId}`)
 }
@@ -252,8 +243,6 @@ export async function updateRundownSettings(
     .eq('team_id', teamId)
 
   if (error) return { error: error.message }
-
-  revalidatePath(`/rundown/${id}`)
   return { success: true }
 }
 
@@ -267,13 +256,15 @@ export async function updateRundownRules(id: string, rules: RundownRule[]) {
     .eq('team_id', teamId)
 
   if (error) return { error: error.message }
-
-  revalidatePath(`/rundown/${id}`)
   return { success: true }
 }
 
-export async function renameRundown(id: string, name: string) {
-  const { supabase } = await getTeamId()
+/** `revalidate: false` from the editor: revalidating (any path) inside an
+ *  action re-renders the calling page into the response, which the editor
+ *  does not need. The dashboard keeps the default. */
+export async function renameRundown(id: string, name: string, opts: { revalidate?: boolean } = {}) {
+  const supabase = await createClient()
+  if (!(await verifiedUser(supabase)).data.user) return { error: 'Unauthorized' }
 
   const { error } = await supabase
     .from('rundowns')
@@ -282,15 +273,17 @@ export async function renameRundown(id: string, name: string) {
 
   if (error) return { error: error.message }
 
-  revalidatePath('/dashboard')
+  if (opts.revalidate !== false) revalidatePath('/dashboard')
   return { success: true }
 }
 
 export async function updateRundownStatus(
   id: string,
-  status: 'draft' | 'awaiting_data' | 'approved' | 'finalized' | 'rejected'
+  status: 'draft' | 'awaiting_data' | 'approved' | 'finalized' | 'rejected',
+  opts: { revalidate?: boolean } = {}
 ) {
-  const { supabase } = await getTeamId()
+  const supabase = await createClient()
+  if (!(await verifiedUser(supabase)).data.user) return { error: 'Unauthorized' }
 
   const { error } = await supabase
     .from('rundowns')
@@ -299,15 +292,18 @@ export async function updateRundownStatus(
 
   if (error) return { error: error.message }
 
-  revalidatePath('/dashboard')
-  revalidatePath(`/rundown/${id}`)
+  if (opts.revalidate !== false) {
+    revalidatePath('/dashboard')
+    revalidatePath(`/rundown/${id}`)
+  }
   return { success: true }
 }
 
 /** Reclaim show control from whoever currently holds it (owner or a
  *  collaboration link) — see `rundown_leader` / schema_phase21.sql. */
 export async function takeShowControl(rundownId: string) {
-  const { supabase } = await getTeamId()
+  const supabase = await createClient()
+  if (!(await verifiedUser(supabase)).data.user) return { error: 'Unauthorized' }
   const { error } = await (supabase.rpc as unknown as (
     fn: string,
     args: Record<string, unknown>
@@ -386,7 +382,8 @@ export async function duplicateRundown(id: string) {
 
   if (error) return { error: error.message }
 
-  await copyRundownContents(supabase, id, (nr as { id: string }).id)
+  const copyError = await copyRundownContents(supabase, id, (nr as { id: string }).id)
+  if (copyError) return { error: `Copy failed: ${copyError}` }
   revalidatePath('/dashboard')
   return { success: true }
 }

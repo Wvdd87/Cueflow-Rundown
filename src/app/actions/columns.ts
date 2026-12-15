@@ -1,12 +1,12 @@
 'use server'
 
-import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
+import { verifiedUser } from '@/lib/supabase/auth'
 import type { Column } from '@/lib/supabase/types'
 
 async function getRundownAccess(rundownId: string) {
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { data: { user } } = await verifiedUser(supabase)
   if (!user) throw new Error('Unauthorized')
   return { supabase, userId: user.id, rundownId }
 }
@@ -35,8 +35,6 @@ export async function addColumn(
     .single()
 
   if (error) return { error: error.message }
-
-  revalidatePath(`/rundown/${rundownId}`)
   return { column: data as Column }
 }
 
@@ -71,8 +69,6 @@ export async function updateColumnOptions(
     .eq('id', id)
 
   if (error) return { error: error.message }
-
-  revalidatePath(`/rundown/${rundownId}`)
   return { success: true }
 }
 
@@ -85,8 +81,6 @@ export async function renameColumn(id: string, name: string, rundownId: string) 
     .eq('id', id)
 
   if (error) return { error: error.message }
-
-  revalidatePath(`/rundown/${rundownId}`)
   return { success: true }
 }
 
@@ -99,8 +93,6 @@ export async function deleteColumn(id: string, rundownId: string) {
     .eq('id', id)
 
   if (error) return { error: error.message }
-
-  revalidatePath(`/rundown/${rundownId}`)
   return { success: true }
 }
 
@@ -113,8 +105,6 @@ export async function restoreColumn(id: string, rundownId: string) {
     .eq('id', id)
 
   if (error) return { error: error.message }
-
-  revalidatePath(`/rundown/${rundownId}`)
   return { success: true }
 }
 
@@ -150,7 +140,5 @@ export async function reorderColumns(rundownId: string, orderedIds: string[]) {
   )
   const failed = results.find((r) => r.error)
   if (failed?.error) return { error: failed.error.message }
-
-  revalidatePath(`/rundown/${rundownId}`)
   return { success: true }
 }

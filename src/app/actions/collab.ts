@@ -168,6 +168,85 @@ export async function collabUngroupCues(token: string, ids: string[]) {
 }
 
 // ---------------------------------------------------------------------------
+// Bulk variants: the Next client runs server actions one at a time, so N
+// writes are sent as ONE action whose RPC calls run in parallel here.
+// ---------------------------------------------------------------------------
+
+type CollabCueUpdate = Parameters<typeof collabUpdateCue>[2]
+
+export async function collabUpdateCues(token: string, items: { id: string; updates: CollabCueUpdate }[]) {
+  const supabase = await createClient()
+  const rpc = supabase.rpc as unknown as RpcFn
+  const results = await Promise.all(
+    items.map((it) => rpc.call(supabase, 'collab_update_cue', { p_token: token, p_cue_id: it.id, p_updates: it.updates }))
+  )
+  const failed = results.find((r) => r.error)
+  if (failed) return { error: String(failed.error) }
+  return { success: true }
+}
+
+export async function collabUpsertCells(token: string, items: { cue_id: string; column_id: string; content: string }[]) {
+  const supabase = await createClient()
+  const rpc = supabase.rpc as unknown as RpcFn
+  const results = await Promise.all(
+    items.map((it) =>
+      rpc.call(supabase, 'collab_upsert_cell', { p_token: token, p_cue_id: it.cue_id, p_column_id: it.column_id, p_content: it.content })
+    )
+  )
+  const failed = results.find((r) => r.error)
+  if (failed) return { error: String(failed.error) }
+  return { success: true }
+}
+
+export async function collabRestoreCues(token: string, ids: string[]) {
+  const supabase = await createClient()
+  const rpc = supabase.rpc as unknown as RpcFn
+  const results = await Promise.all(ids.map((id) => rpc.call(supabase, 'collab_restore_cue', { p_token: token, p_cue_id: id })))
+  const failed = results.find((r) => r.error)
+  if (failed) return { error: String(failed.error) }
+  return { success: true }
+}
+
+/** Reorder + group change in one action (parallel RPCs). */
+export async function collabMoveCues(token: string, orderedIds: string[], groupChange?: { id: string; group_id: string | null }) {
+  const supabase = await createClient()
+  const rpc = supabase.rpc as unknown as RpcFn
+  const [a, b] = await Promise.all([
+    rpc.call(supabase, 'collab_reorder_cues', { p_token: token, p_ordered_ids: orderedIds }),
+    groupChange
+      ? rpc.call(supabase, 'collab_update_cue', { p_token: token, p_cue_id: groupChange.id, p_updates: { group_id: groupChange.group_id } })
+      : Promise.resolve({ data: null, error: null }),
+  ])
+  const error = a.error ?? b.error
+  if (error) return { error: String(error) }
+  return { success: true }
+}
+
+/** Add a cue and put it at its place (`placeholderId` marks the spot in
+ *  `orderedIds`) in one action. The RPC picks the id, so not idempotent. */
+export async function collabInsertCueAt(
+  token: string,
+  placeholderId: string,
+  orderedIds: string[],
+  groupId: string | null
+) {
+  const supabase = await createClient()
+  const rpc = supabase.rpc as unknown as RpcFn
+  const { data, error } = await rpc.call(supabase, 'collab_add_cue', {
+    p_token: token,
+    p_after_position: orderedIds.length,
+    p_group_id: groupId,
+    p_cue_type: 'cue',
+  })
+  if (error) return { error: String(error) }
+  const cue = data as Cue
+  const order = orderedIds.map((id) => (id === placeholderId ? cue.id : id))
+  const r = await rpc.call(supabase, 'collab_reorder_cues', { p_token: token, p_ordered_ids: order })
+  if (r.error) return { error: String(r.error) }
+  return { cue }
+}
+
+// ---------------------------------------------------------------------------
 // Private notes — scoped to this one collaboration link, not shared with the
 // owner or any other link (reuses the share_private_notes table).
 // ---------------------------------------------------------------------------

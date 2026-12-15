@@ -1,13 +1,14 @@
 'use server'
 
 import { createClient } from '@/lib/supabase/server'
+import { verifiedUser } from '@/lib/supabase/auth'
 import type { RundownShare } from '@/lib/supabase/types'
 
 async function requireAuth() {
   const supabase = await createClient()
   const {
     data: { user },
-  } = await supabase.auth.getUser()
+  } = await verifiedUser(supabase)
   if (!user) throw new Error('Unauthorized')
   return supabase
 }

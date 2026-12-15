@@ -1,6 +1,7 @@
 'use server'
 
 import { createClient } from '@/lib/supabase/server'
+import { verifiedUser } from '@/lib/supabase/auth'
 
 /** Upsert the signed-in user's private note for a cue (visible only to them). */
 export async function upsertPrivateNote(
@@ -11,7 +12,7 @@ export async function upsertPrivateNote(
   const supabase = await createClient()
   const {
     data: { user },
-  } = await supabase.auth.getUser()
+  } = await verifiedUser(supabase)
   if (!user) return { error: 'Unauthorized' }
 
   const { error } = await supabase

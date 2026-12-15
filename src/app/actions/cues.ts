@@ -1,69 +1,94 @@
 'use server'
 
-import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
+import { requireUserId } from '@/lib/supabase/auth'
 import type { Cue, Cell, CellAttachment } from '@/lib/supabase/types'
+
+// Speed notes (see the action-feedback PR):
+//  * No page revalidation here. The editor keeps its own state, and any
+//    revalidation inside a server action makes Next re-render the whole
+//    rundown page (auth + 6 queries) into the action's response.
+//  * The user check uses getClaims() (local JWT verification) instead of a
+//    getUser() round trip to the Auth server.
+//  * The Next client runs server actions one at a time, so bulk work goes into
+//    ONE action that runs its queries in parallel, never N actions.
+//  * New rows take client-generated ids and are inserted with ON CONFLICT DO
+//    NOTHING, so a retried or repeated request can never create two rows.
 
 async function getRundownAccess(rundownId: string) {
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) throw new Error('Unauthorized')
-  return { supabase, userId: user.id, rundownId }
+  const userId = await requireUserId(supabase)
+  return { supabase, userId, rundownId }
 }
 
-export async function addCue(rundownId: string, afterPosition: number, groupId?: string) {
+export async function addCue(
+  rundownId: string,
+  afterPosition: number,
+  groupId?: string,
+  opts: { id?: string; append?: boolean } = {}
+) {
   const { supabase } = await getRundownAccess(rundownId)
 
-  // Shift positions of cues after insert point
-  await supabase.rpc('shift_cue_positions' as never, {
-    p_rundown_id: rundownId,
-    p_after_position: afterPosition,
-  } as never)
+  // Shift positions of cues after insert point (nothing to shift when appending)
+  if (!opts.append) {
+    await supabase.rpc('shift_cue_positions' as never, {
+      p_rundown_id: rundownId,
+      p_after_position: afterPosition,
+    } as never)
+  }
 
   const { data, error } = await supabase
     .from('cues')
-    .insert({
+    .upsert({
+      ...(opts.id ? { id: opts.id } : {}),
       rundown_id: rundownId,
       position: afterPosition + 1,
       cue_number: '',
       title: '',
       duration_ms: 0,
       ...(groupId ? { group_id: groupId } : {}),
-    } as never)
+    } as never, { onConflict: 'id', ignoreDuplicates: true })
     .select('*')
-    .single()
+    .maybeSingle()
 
   if (error) return { error: error.message }
-
-  revalidatePath(`/rundown/${rundownId}`)
-  return { cue: data as Cue }
+  // Repeated request: the row already exists (ON CONFLICT DO NOTHING).
+  if (!data && opts.id) return refetchCue(supabase, opts.id)
+  return { cue: data as unknown as Cue }
 }
 
-export async function addHeading(rundownId: string, afterPosition: number) {
+export async function addHeading(
+  rundownId: string,
+  afterPosition: number,
+  opts: { id?: string; append?: boolean } = {}
+) {
   const { supabase } = await getRundownAccess(rundownId)
 
-  await supabase.rpc('shift_cue_positions' as never, {
-    p_rundown_id: rundownId,
-    p_after_position: afterPosition,
-  } as never)
+  if (!opts.append) {
+    await supabase.rpc('shift_cue_positions' as never, {
+      p_rundown_id: rundownId,
+      p_after_position: afterPosition,
+    } as never)
+  }
 
   const { data, error } = await supabase
     .from('cues')
-    .insert({
+    .upsert({
+      ...(opts.id ? { id: opts.id } : {}),
       rundown_id: rundownId,
       position: afterPosition + 1,
       cue_number: '',
       cue_type: 'heading',
       title: '',
       duration_ms: 0,
-    } as never)
+    } as never, { onConflict: 'id', ignoreDuplicates: true })
     .select('*')
-    .single()
+    .maybeSingle()
 
   if (error) return { error: error.message }
-
-  revalidatePath(`/rundown/${rundownId}`)
-  return { cue: data as Cue }
+  // Repeated request: the row already exists (ON CONFLICT DO NOTHING).
+  if (!data && opts.id) return refetchCue(supabase, opts.id)
+  return { cue: data as unknown as Cue }
 }
 
 export async function convertHeadingToCue(id: string, rundownId: string) {
@@ -73,7 +98,6 @@ export async function convertHeadingToCue(id: string, rundownId: string) {
     .update({ cue_type: 'cue' } as never)
     .eq('id', id)
   if (error) return { error: error.message }
-  revalidatePath(`/rundown/${rundownId}`)
   return { success: true }
 }
 
@@ -92,8 +116,6 @@ export async function convertCueToHeading(id: string, rundownId: string) {
     .eq('id', id)
 
   if (error) return { error: error.message }
-
-  revalidatePath(`/rundown/${rundownId}`)
   return { success: true }
 }
 
@@ -110,8 +132,6 @@ export async function updateCue(
     .eq('id', id)
 
   if (error) return { error: error.message }
-
-  revalidatePath(`/rundown/${rundownId}`)
   return { success: true }
 }
 
@@ -124,8 +144,6 @@ export async function deleteCue(id: string, rundownId: string) {
     .eq('id', id)
 
   if (error) return { error: error.message }
-
-  revalidatePath(`/rundown/${rundownId}`)
   return { success: true }
 }
 
@@ -138,8 +156,6 @@ export async function restoreCue(id: string, rundownId: string) {
     .eq('id', id)
 
   if (error) return { error: error.message }
-
-  revalidatePath(`/rundown/${rundownId}`)
   return { success: true }
 }
 
@@ -157,8 +173,6 @@ export async function reorderCues(rundownId: string, orderedIds: string[]) {
     .upsert(updates as never, { onConflict: 'id' })
 
   if (error) return { error: error.message }
-
-  revalidatePath(`/rundown/${rundownId}`)
   return { success: true }
 }
 
@@ -198,7 +212,6 @@ export async function deleteCues(rundownId: string, ids: string[]) {
     .update({ deleted_at: new Date().toISOString() } as never)
     .in('id', ids)
   if (error) return { error: error.message }
-  revalidatePath(`/rundown/${rundownId}`)
   return { success: true }
 }
 
@@ -230,7 +243,6 @@ export async function setCuesBackground(
     .update({ background_color: color } as never)
     .in('id', ids)
   if (error) return { error: error.message }
-  revalidatePath(`/rundown/${rundownId}`)
   return { success: true }
 }
 
@@ -244,7 +256,6 @@ export async function setCuesHidden(rundownId: string, ids: string[], hidden: bo
     .eq('rundown_id', rundownId)
     .in('id', ids)
   if (error) return { error: error.message }
-  revalidatePath(`/rundown/${rundownId}`)
   return { success: true }
 }
 
@@ -324,8 +335,6 @@ export async function duplicateCues(rundownId: string, ids: string[]) {
       order.map((id, i) => ({ id, position: i, rundown_id: rundownId })) as never,
       { onConflict: 'id' }
     )
-
-  revalidatePath(`/rundown/${rundownId}`)
   return { success: true, newIds: Object.fromEntries(idMap) as Record<string, string> }
 }
 
@@ -377,8 +386,6 @@ export async function groupCues(rundownId: string, ids: string[]) {
       order.map((id, i) => ({ id, position: i, rundown_id: rundownId })) as never,
       { onConflict: 'id' }
     )
-
-  revalidatePath(`/rundown/${rundownId}`)
   return { groupId: headingId }
 }
 
@@ -394,20 +401,18 @@ export async function ungroupCues(rundownId: string, ids: string[]) {
   const headingIds = sel.filter((c) => c.cue_type === 'heading').map((c) => c.id)
   const memberIds = sel.filter((c) => c.cue_type !== 'heading').map((c) => c.id)
 
-  if (memberIds.length > 0) {
-    const { error } = await supabase
-      .from('cues')
-      .update({ group_id: null } as never)
-      .in('id', memberIds)
-    if (error) return { error: error.message }
-  }
-  if (headingIds.length > 0) {
-    // FK on_delete set null ungroups the children automatically
-    const { error } = await supabase.from('cues').delete().in('id', headingIds)
-    if (error) return { error: error.message }
-  }
-
-  revalidatePath(`/rundown/${rundownId}`)
+  // Independent writes: run them together. (FK on_delete set null ungroups
+  // the children of a deleted heading automatically.)
+  const [m, h] = await Promise.all([
+    memberIds.length > 0
+      ? supabase.from('cues').update({ group_id: null } as never).in('id', memberIds)
+      : Promise.resolve({ error: null }),
+    headingIds.length > 0
+      ? supabase.from('cues').delete().in('id', headingIds)
+      : Promise.resolve({ error: null }),
+  ])
+  const error = m.error ?? h.error
+  if (error) return { error: error.message }
   return { success: true }
 }
 
@@ -425,7 +430,6 @@ export async function removeFromGroup(cueId: string, rundownId: string, newOrder
     )
 
   if (error) return { error: error.message }
-  revalidatePath(`/rundown/${rundownId}`)
   return { success: true }
 }
 
@@ -450,6 +454,137 @@ export async function upsertCell(
       { onConflict: 'cue_id,column_id' }
     )
 
+  if (error) return { error: error.message }
+  return { success: true }
+}
+
+// ---------------------------------------------------------------------------
+// Fast paths (one action, parallel queries, client-generated ids)
+// ---------------------------------------------------------------------------
+
+type Db = Awaited<ReturnType<typeof createClient>>
+
+async function refetchCue(supabase: Db, id: string) {
+  const { data, error } = await supabase.from('cues').select('*').eq('id', id).single()
+  if (error) return { error: error.message }
+  return { cue: data as Cue }
+}
+
+/** Write positions 0..n-1 for `orderedIds`, skipping ids in `skip` (rows that
+ *  are being inserted in parallel with their final position). */
+function writePositions(supabase: Db, rundownId: string, orderedIds: string[], skip: Set<string> = new Set()) {
+  const rows = orderedIds.flatMap((id, i) => (skip.has(id) ? [] : [{ id, position: i, rundown_id: rundownId }]))
+  if (rows.length === 0) return Promise.resolve({ error: null })
+  return supabase.from('cues').upsert(rows as never, { onConflict: 'id' })
+}
+
+/** New cue rows as the client built them (copies, new cues, group headings). */
+export type NewCueRow = Pick<Cue, 'id'> &
+  Partial<Pick<Cue, 'cue_type' | 'group_id' | 'title' | 'subtitle' | 'start_type' | 'start_time_override' | 'auto_start' | 'duration_ms' | 'duration_mode' | 'scripts' | 'not_final' | 'background_color' | 'locked' | 'hidden'>>
+
+function insertRows(supabase: Db, rundownId: string, rows: NewCueRow[], orderedIds: string[]) {
+  const pos = new Map(orderedIds.map((id, i) => [id, i]))
+  return supabase.from('cues').upsert(
+    rows.map((r) => ({ cue_number: '', title: '', duration_ms: 0, ...r, rundown_id: rundownId, position: pos.get(r.id) ?? 1_000_000 })) as never,
+    { onConflict: 'id', ignoreDuplicates: true }
+  )
+}
+
+/** Insert one cue at its place in `orderedIds` (add above/below): the insert
+ *  and the repositioning of the other rows run in parallel. Idempotent. */
+export async function insertCueAt(rundownId: string, row: NewCueRow, orderedIds: string[]) {
+  const { supabase } = await getRundownAccess(rundownId)
+  const [ins, pos] = await Promise.all([
+    insertRows(supabase, rundownId, [row], orderedIds),
+    writePositions(supabase, rundownId, orderedIds, new Set([row.id])),
+  ])
+  const error = ins.error ?? pos.error
+  if (error) return { error: error.message }
+  // The client already has the row (it chose the id): nothing to return.
+  return { success: true as const }
+}
+
+/** Duplicate with client-built copies: insert copies at their final positions
+ *  while the other rows are repositioned, then copy the cells. Idempotent. */
+export async function duplicateCuesWithIds(
+  rundownId: string,
+  rows: NewCueRow[],
+  cells: { cue_id: string; column_id: string; content: string; attachments?: CellAttachment[] | null }[],
+  orderedIds: string[]
+) {
+  const { supabase } = await getRundownAccess(rundownId)
+  if (rows.length === 0) return { error: 'Nothing to duplicate' }
+  const newIds = new Set(rows.map((r) => r.id))
+  const [ins, pos] = await Promise.all([
+    insertRows(supabase, rundownId, rows, orderedIds),
+    writePositions(supabase, rundownId, orderedIds, newIds),
+  ])
+  const error = ins.error ?? pos.error
+  if (error) return { error: error.message }
+  if (cells.length > 0) {
+    const { error: cErr } = await supabase
+      .from('cells')
+      .upsert(cells.map((c) => ({ ...c, attachments: c.attachments ?? [] })) as never, { onConflict: 'cue_id,column_id', ignoreDuplicates: true })
+    if (cErr) return { error: cErr.message }
+  }
+  return { success: true }
+}
+
+/** Group with a client-built heading id: heading + repositioning in parallel,
+ *  then the members join it. Idempotent. */
+export async function groupCuesWithId(rundownId: string, headingId: string, memberIds: string[], orderedIds: string[]) {
+  const { supabase } = await getRundownAccess(rundownId)
+  const [ins, pos] = await Promise.all([
+    insertRows(supabase, rundownId, [{ id: headingId, cue_type: 'heading', title: 'New group' }], orderedIds),
+    writePositions(supabase, rundownId, orderedIds, new Set([headingId])),
+  ])
+  const error = ins.error ?? pos.error
+  if (error) return { error: error.message }
+  const { error: gErr } = await supabase.from('cues').update({ group_id: headingId } as never).in('id', memberIds)
+  if (gErr) return { error: gErr.message }
+  return { groupId: headingId }
+}
+
+/** Reorder and (optionally) change one cue's group in one action. */
+export async function moveCues(rundownId: string, orderedIds: string[], groupChange?: { id: string; group_id: string | null }) {
+  const { supabase } = await getRundownAccess(rundownId)
+  const [pos, grp] = await Promise.all([
+    writePositions(supabase, rundownId, orderedIds),
+    groupChange
+      ? supabase.from('cues').update({ group_id: groupChange.group_id } as never).eq('id', groupChange.id)
+      : Promise.resolve({ error: null }),
+  ])
+  const error = pos.error ?? grp.error
+  if (error) return { error: error.message }
+  return { success: true }
+}
+
+type CueUpdate = Partial<Pick<Cue, 'title' | 'subtitle' | 'cue_number' | 'cue_type' | 'duration_ms' | 'duration_mode' | 'scripts' | 'not_final' | 'start_type' | 'start_time_override' | 'auto_start' | 'background_color' | 'locked' | 'group_id' | 'hidden'>>
+
+/** Many per-cue updates in one action (bulk edit, undo of bulk edit, find &
+ *  replace, scripts collapse): parallel queries instead of N queued actions. */
+export async function updateCues(rundownId: string, items: { id: string; updates: CueUpdate }[]) {
+  const { supabase } = await getRundownAccess(rundownId)
+  const results = await Promise.all(
+    items.map((it) => supabase.from('cues').update(it.updates as never).eq('id', it.id).eq('rundown_id', rundownId))
+  )
+  const failed = results.find((r) => r.error)
+  if (failed?.error) return { error: failed.error.message }
+  return { success: true }
+}
+
+/** Many cell writes (paste, bulk set, find & replace) in one upsert. */
+export async function upsertCells(rundownId: string, items: { cue_id: string; column_id: string; content: string }[]) {
+  const { supabase } = await getRundownAccess(rundownId)
+  if (items.length === 0) return { success: true }
+  const { error } = await supabase.from('cells').upsert(items as never, { onConflict: 'cue_id,column_id' })
+  if (error) return { error: error.message }
+  return { success: true }
+}
+
+export async function restoreCues(rundownId: string, ids: string[]) {
+  const { supabase } = await getRundownAccess(rundownId)
+  const { error } = await supabase.from('cues').update({ deleted_at: null } as never).eq('rundown_id', rundownId).in('id', ids)
   if (error) return { error: error.message }
   return { success: true }
 }
