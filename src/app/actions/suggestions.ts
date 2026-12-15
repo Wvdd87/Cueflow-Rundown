@@ -1,6 +1,7 @@
 'use server'
 
 import { createClient } from '@/lib/supabase/server'
+import { verifiedUser } from '@/lib/supabase/auth'
 import { stripHtml } from '@/lib/utils'
 import { parseDropdownCellValues } from '@/lib/dropdownValues'
 
@@ -24,7 +25,7 @@ const MAX_TITLES = 1500
  */
 export async function getFieldSuggestionIndex(currentRundownId: string): Promise<FieldSuggestionIndex> {
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { data: { user } } = await verifiedUser(supabase)
   if (!user) return EMPTY
 
   const { data: profileData } = await supabase.from('profiles').select('team_id').eq('id', user.id).single()

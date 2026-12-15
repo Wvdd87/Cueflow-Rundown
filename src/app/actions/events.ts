@@ -2,10 +2,11 @@
 
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
+import { verifiedUser } from '@/lib/supabase/auth'
 
 async function getTeamId() {
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { data: { user } } = await verifiedUser(supabase)
   if (!user) throw new Error('Unauthorized')
 
   const { data } = await supabase
