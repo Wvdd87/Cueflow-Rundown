@@ -74,7 +74,7 @@ export default async function DashboardPage() {
       {/* Top header */}
       <header className="h-14 flex items-center gap-3.5 px-6 bg-[#07070a] border-b border-[#1d1d24]">
         <Image src="/icon-512.png" alt="Cueflow" width={30} height={30} className="shrink-0" />
-        <span className="font-cond text-sm font-bold uppercase tracking-[0.08em] text-[#eef0f3]">Cueflow</span>
+        <span className="font-cond text-sm font-bold uppercase tracking-[0.08em] text-[#eef0f3]">Rundown</span>
         <div className="w-px h-5 bg-[#22222a]" />
         <span className="text-[13px] text-[#9ba0ab] truncate">{teamName}</span>
 

@@ -17,7 +17,7 @@ export default function SignupPage() {
       <div className="mb-8 text-center">
         <div className="inline-flex items-center gap-2.5 mb-6">
           <Image src="/icon-512.png" alt="Cueflow" width={32} height={32} />
-          <span className="font-cond text-lg font-bold uppercase tracking-[0.08em] text-[#eef0f3]">Cueflow</span>
+          <span className="font-cond text-lg font-bold uppercase tracking-[0.08em] text-[#eef0f3]">Rundown</span>
         </div>
         <h1 className="text-2xl font-semibold text-[#eef0f3]">Create your account</h1>
         <p className="text-[#9ba0ab] text-sm mt-1">Start running better shows, free</p>
