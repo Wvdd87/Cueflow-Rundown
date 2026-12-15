@@ -5,7 +5,7 @@ import { BASE, SB, ANON } from './e2e/guard.mjs'
 // also when opened mid-show and when the viewer scrolled before the show
 // started. A manual scroll pauses following (others only — the runner is
 // unchanged: every advance re-pins), and "Jump to current cue" resumes it.
-// Run: node tests/live-follow-shared.spec.mjs   (dev server on localhost:3000)
+// Run (test Supabase project only): node tests/e2e/run.mjs tests/live-follow-shared.spec.mjs — see docs/import.md
 import { chromium } from 'playwright'
 const EMAIL = `follow.${Math.floor(Math.random() * 1e6)}@example.com`
 let pass = 0, fail = 0

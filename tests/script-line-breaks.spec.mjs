@@ -4,7 +4,7 @@ import { BASE } from './e2e/guard.mjs'
 // after the script is saved (empty <p></p> used to collapse to 0px), and words
 // either side of a line break must not be glued together in the word count or
 // the collapsed preview.
-// Run: node tests/script-line-breaks.spec.mjs   (dev server on localhost:3000)
+// Run (test Supabase project only): node tests/e2e/run.mjs tests/script-line-breaks.spec.mjs — see docs/import.md
 import { chromium } from 'playwright'
 const EMAIL = `scriptbreaks.${Math.floor(Math.random() * 1e6)}@example.com`
 let pass = 0, fail = 0

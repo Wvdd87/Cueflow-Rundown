@@ -3,7 +3,7 @@ import { BASE } from './e2e/guard.mjs'
 // Regression: typing a new cue's title must keep its spaces. The title is
 // focused under the cue's optimistic temp id, which is then swapped for the real
 // id; the grid used to treat the field as "not editing" and swallow Space.
-// Run: node tests/new-cue-title-spaces.spec.mjs   (dev server on localhost:3000)
+// Run (test Supabase project only): node tests/e2e/run.mjs tests/new-cue-title-spaces.spec.mjs — see docs/import.md
 import { chromium } from 'playwright'
 let pass = 0, fail = 0
 const check = (c, m) => { if (c) { pass++; console.log('  ✅', m) } else { fail++; console.log('  ❌', m) } }

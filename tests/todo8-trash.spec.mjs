@@ -2,7 +2,7 @@
 import { BASE } from './e2e/guard.mjs'
 // Todo #8 — Trash for deleted cues and columns
 // Run with:  node tests/todo8-trash.spec.mjs
-// Requires dev server on localhost:3000 AND phase13 migration applied.
+// Run via tests/e2e/run.mjs against a test Supabase project (docs/import.md), with phase13 migration applied.
 
 import { chromium } from 'playwright'
 
