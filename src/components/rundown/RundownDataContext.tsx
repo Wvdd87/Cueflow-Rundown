@@ -12,7 +12,7 @@ export interface RundownSettings {
   cue_number_digits: number
 }
 
-export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error'
+export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error' | 'offline'
 
 /** Present only when the editor is being driven by a collaboration link
  *  rather than the authenticated owner. Column-level edit locking and the

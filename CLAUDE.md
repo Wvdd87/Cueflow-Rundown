@@ -86,6 +86,7 @@ Per-user view state (hidden columns, collapsed groups) is persisted in `localSto
 - UI primitives from shadcn/ui live in `src/components/ui/`
 - `cn()` from [src/lib/utils.ts](src/lib/utils.ts) merges Tailwind classes
 - Toast notifications via `sonner`
+- Action feedback: use the shared pattern in [src/lib/actionFeedback.ts](src/lib/actionFeedback.ts) + [src/components/feedback/feedback.tsx](src/components/feedback/feedback.tsx) (optimistic `opt.run`, `ActionButton`, bulk actions, no `revalidatePath` in editor actions) — see [docs/action-feedback.md](docs/action-feedback.md)
 - Dark theme throughout (bg-zinc-950 base)
 
 ## graphify

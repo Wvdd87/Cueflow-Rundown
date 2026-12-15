@@ -1,5 +1,6 @@
 'use client'
 
+import { ActionButton } from '@/components/feedback/feedback'
 import { useState } from 'react'
 import {
   CheckSquare,
@@ -13,7 +14,6 @@ import {
   X,
   Eye,
   EyeOff,
-  Loader2,
 } from 'lucide-react'
 import {
   DropdownMenu,
@@ -96,15 +96,17 @@ export function BatchToolbar({
       <button data-testid="batch-clear" onClick={onClear} className={ITEM}>
         <X className="w-[11px] h-[11px]" /> Unselect all
       </button>
-      <button
+      <ActionButton
         data-testid="batch-duplicate"
         onClick={onDuplicate}
-        disabled={duplicating}
-        className={cn(ITEM, duplicating && 'opacity-60 pointer-events-none')}
+        pending={!!duplicating}
+        pendingLabel="Duplicating…"
+        icon={<Copy className="w-[11px] h-[11px]" />}
+        spinnerClassName="w-[11px] h-[11px]"
+        className={ITEM}
       >
-        {duplicating ? <Loader2 className="w-[11px] h-[11px] animate-spin" /> : <Copy className="w-[11px] h-[11px]" />}
-        {duplicating ? 'Duplicating…' : 'Duplicate'}
-      </button>
+        Duplicate
+      </ActionButton>
       <button data-testid="batch-group" onClick={onGroup} className={ITEM}>
         <Group className="w-[11px] h-[11px]" /> Group
       </button>

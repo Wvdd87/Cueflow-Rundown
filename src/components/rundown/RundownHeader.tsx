@@ -19,7 +19,6 @@ import {
   LayoutTemplate,
   Undo2,
   Redo2,
-  Loader2,
   Keyboard,
   Sparkles,
   Replace,
@@ -52,6 +51,8 @@ import {
 } from '@/lib/rundownStatus'
 import type { Rundown, Column, Cue } from '@/lib/supabase/types'
 import type { CollabContext } from './RundownDataContext'
+import { useRundownData } from './RundownDataContext'
+import { ActionButton, Spinner, reportActionError, useBulkProgress, useDelayedPending } from '@/components/feedback/feedback'
 import type { PresenceUser } from './liveSync'
 
 interface RundownHeaderProps {
@@ -156,16 +157,30 @@ export function RundownHeader({
     if (editing) inputRef.current?.select()
   }, [editing])
 
+  const { trackSave } = useRundownData()
+  const bulkProgress = useBulkProgress()
+  // Status saves are optimistic: the badge is locked while saving and shows a
+  // spinner only if the save takes longer than ~150 ms.
+  const statusSpinner = useDelayedPending(!!statusSaving)
+
   async function saveName() {
     setEditing(false)
     if (name.trim() === rundown.name || !name.trim()) {
       setName(rundown.name)
       return
     }
-    const result = await renameRundown(rundown.id, name)
+    // Optimistic: the new name is already shown; put the old one back (with
+    // Retry) if the save fails. No page re-render (revalidate: false).
+    const next = name
+    const result = await trackSave(renameRundown(rundown.id, next, { revalidate: false }))
     if (result?.error) {
-      toast.error(result.error)
       setName(rundown.name)
+      reportActionError(`Rename failed: ${result.error}`, () => {
+        setName(next)
+        void trackSave(renameRundown(rundown.id, next, { revalidate: false })).then((r) => {
+          if (r?.error) { setName(rundown.name); reportActionError(`Rename failed: ${r.error}`) }
+        })
+      })
     }
   }
 
@@ -175,8 +190,10 @@ export function RundownHeader({
   }
 
   async function handleSaveTemplate() {
-    const result = await saveAsTemplate(rundown.id)
-    if (result?.error) toast.error(result.error)
+    // Menu item: the menu closes at once; progress shows as one message.
+    const done = bulkProgress('Saving as template…')
+    const result = await saveAsTemplate(rundown.id, { revalidate: false }).finally(done)
+    if (result?.error) reportActionError(`Save as template failed: ${result.error}`, () => { void handleSaveTemplate() })
     else toast.success('Saved as template')
   }
 
@@ -234,8 +251,8 @@ export function RundownHeader({
             />
           }
         >
-          {statusSaving
-            ? <Loader2 className="w-2.5 h-2.5 animate-spin" />
+          {statusSpinner
+            ? <Spinner className="w-2.5 h-2.5" />
             : <span className="w-1.5 h-1.5 rounded-full" style={{ background: 'currentColor' }} />}
           {STATUS_CONFIG[status].label}
         </DropdownMenuTrigger>
@@ -350,20 +367,17 @@ export function RundownHeader({
           End show
         </button>
       ) : (
-        <button
+        <ActionButton
           onClick={onPlayClick}
-          disabled={showStarting}
-          aria-busy={showStarting}
+          pending={showStarting}
+          pendingLabel="Starting…"
+          icon={<Play className="w-[11px] h-[11px] fill-[#06060a]" />}
+          spinnerClassName="w-[11px] h-[11px]"
           data-testid="run-show-btn"
-          className="inline-flex items-center gap-2 h-9 px-5 font-cond text-[11px] font-bold uppercase tracking-[0.14em] bg-[#f0a838] text-[#06060a] border border-[#f0a838] hover:bg-[#ffba50] hover:border-[#ffba50] cursor-pointer transition-colors disabled:cursor-wait disabled:hover:bg-[#f0a838] disabled:hover:border-[#f0a838]"
+          className="inline-flex items-center gap-2 h-9 px-5 font-cond text-[11px] font-bold uppercase tracking-[0.14em] bg-[#f0a838] text-[#06060a] border border-[#f0a838] hover:bg-[#ffba50] hover:border-[#ffba50] cursor-pointer transition-colors disabled:hover:bg-[#f0a838] disabled:hover:border-[#f0a838]"
         >
-          {showStarting ? (
-            <Loader2 className="w-[11px] h-[11px] animate-spin" aria-hidden />
-          ) : (
-            <Play className="w-[11px] h-[11px] fill-[#06060a]" />
-          )}
-          {showStarting ? 'Starting…' : 'Run show'}
-        </button>
+          Run show
+        </ActionButton>
       ))}
 
       {/* Rundown menu */}

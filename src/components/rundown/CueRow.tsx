@@ -17,7 +17,6 @@ import {
   ScrollText,
   TriangleAlert,
   CheckCircle2,
-  Loader2,
   EyeOff,
 } from 'lucide-react'
 import { useSortable } from '@dnd-kit/sortable'
@@ -48,6 +47,7 @@ import { formatDuration, parseDurationInput, formatMsToTime, formatMsToTimeDispl
 import type { RuleRowResult } from '@/lib/rules'
 import { scriptsWordCount, autoDurationMs } from '@/lib/scripts'
 import { cn, inlineHtml } from '@/lib/utils'
+import { Spinner, useDelayedPending } from '@/components/feedback/feedback'
 import type { Cue, Column, ScriptBlock, CellAttachment } from '@/lib/supabase/types'
 import type { CueTimingOutput, TimeDisplay } from '@/lib/timing'
 
@@ -70,7 +70,9 @@ interface CueRowProps {
   onAddAbove: (id: string) => void
   onAddBelow: (id: string) => void
   onDuplicate: (id: string) => void
-  duplicating?: boolean
+  /** Own optimistic change not yet confirmed by the server: dimmed, and a
+   *  small spinner by the number if it takes longer than ~150 ms. */
+  pending?: boolean
   onRemoveFromGroup?: (id: string) => void
   onCellChange: (cueId: string, columnId: string, content: string) => void
   /** Field-value autocomplete provider (#71.1) — (field, query) → suggestions,
@@ -139,7 +141,7 @@ export function CueRow({
   onAddAbove,
   onAddBelow,
   onDuplicate,
-  duplicating,
+  pending = false,
   onRemoveFromGroup,
   onCellChange,
   getFieldSuggestions,
@@ -198,9 +200,10 @@ export function CueRow({
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,
-    opacity: isDragging ? 0.5 : 1,
+    opacity: isDragging ? 0.5 : pending ? 0.6 : 1,
     marginBottom: CF.gap,
   }
+  const showPending = useDelayedPending(pending)
 
   // Pinning the active cue to the top during live mode is handled centrally in
   // RundownEditor (so it fires reliably for the owner and any collaborator
@@ -305,6 +308,8 @@ export function CueRow({
       }}
       style={style}
       data-cue-id={cue.id}
+      data-pending={pending ? 'true' : undefined}
+      aria-busy={pending || undefined}
       onMouseDownCapture={(e) => {
         // A shift-click extends the rectangular cell selection — stop the browser
         // from starting a native text selection (which blue-highlights cell text).
@@ -409,14 +414,9 @@ export function CueRow({
               <DropdownMenuItem onClick={() => onAddBelow(cue.id)} className={MI}>
                 <Plus className="w-3.5 h-3.5 text-[#9ba0ab]" /> Add cue below
               </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={duplicating ? undefined : () => onDuplicate(cue.id)}
-                disabled={duplicating}
-                className={cn(MI, duplicating && 'opacity-60 pointer-events-none')}
-              >
-                {duplicating
-                  ? <><Loader2 className="w-3.5 h-3.5 text-[#9ba0ab] animate-spin" /> Duplicating…</>
-                  : <><Copy className="w-3.5 h-3.5 text-[#9ba0ab]" /> Duplicate cue</>}
+              {/* The menu closes at once; the copy appears (pending) right below. */}
+              <DropdownMenuItem onClick={() => onDuplicate(cue.id)} data-testid="duplicate-cue-menu-item" className={MI}>
+                <Copy className="w-3.5 h-3.5 text-[#9ba0ab]" /> Duplicate cue
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => onAddScript(cue.id)} data-testid="add-script-menu-item" className={MI}>
                 <ScrollText className="w-3.5 h-3.5 text-[#9ba0ab]" /> Add script
@@ -516,6 +516,7 @@ export function CueRow({
           <span className="font-mono text-sm font-bold tabular-nums" style={{ color: numColor }}>
             {displayNumber}
           </span>
+          {showPending && <Spinner className="w-2.5 h-2.5 text-[#9ba0ab]" />}
         </div>
 
         {/* Start time */}

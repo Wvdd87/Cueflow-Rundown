@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { Users, Copy, Check, Trash2, Plus, Power, ChevronUp, Pencil, Loader2 } from 'lucide-react'
+import { Users, Copy, Check, Trash2, Plus, Power, ChevronUp, Pencil } from 'lucide-react'
 import { FIELD, BTN_PRIMARY, BTN_SECONDARY, ROW_TILE } from './dialogStyles'
 import {
   listCollabLinks,
@@ -13,6 +13,7 @@ import {
 } from '@/app/actions/collabLinks'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
+import { ActionButton, Spinner } from '@/components/feedback/feedback'
 import { SwitchRow } from '@/components/ui/switch'
 import type { Column, CollaborationLink } from '@/lib/supabase/types'
 
@@ -148,6 +149,7 @@ export function CollabLinksSection({ rundownId, columns, open }: CollabLinksSect
   }, [open, rundownId])
 
   async function handleCreate() {
+    if (creating) return
     if (!label.trim()) return toast.error('Give this link a label')
     setCreating(true)
     try {
@@ -235,7 +237,7 @@ export function CollabLinksSection({ rundownId, columns, open }: CollabLinksSect
       <div className="space-y-3 max-h-80 overflow-y-auto">
         {loading && (
           <div className="flex items-center gap-2 text-sm text-[#7c7e8a]">
-            <Loader2 className="w-4 h-4 animate-spin" /> Loading collaboration links…
+            <Spinner className="w-4 h-4" /> Loading collaboration links…
           </div>
         )}
         {links.length === 0 && !loading && (
@@ -358,14 +360,15 @@ export function CollabLinksSection({ rundownId, columns, open }: CollabLinksSect
 
           <PermissionsFields columns={columns} permissions={permissions} onChange={setPermissions} testPrefix="collab" />
 
-          <button
+          <ActionButton
             data-testid="create-collab-link"
             onClick={handleCreate}
-            disabled={creating}
-            className={cn(BTN_PRIMARY, 'w-full justify-center', creating && 'opacity-70 pointer-events-none')}
+            pending={creating}
+            pendingLabel="Creating…"
+            className={cn(BTN_PRIMARY, 'w-full justify-center')}
           >
-            {creating ? 'Creating…' : 'Create link'}
-          </button>
+            Create link
+          </ActionButton>
         </div>
       )}
     </div>
