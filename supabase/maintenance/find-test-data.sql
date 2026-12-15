@@ -8,12 +8,13 @@
 -- against a separate test project only). Every prefix ever used is listed below;
 -- tests/e2e/target.test.mjs fails if a spec uses a prefix missing from this list.
 -- example.com is a reserved domain, so no real user can have such an address.
+-- pdfgrab, pdfseed, probe and probeenter were one-off (uncommitted) probe scripts.
 -- ============================================================
 
 create temporary view test_accounts as
 select id, email, created_at
 from auth.users
-where email ~ '^(actionfb|autoc|cr|exp\.test|focusctx|follow|groupcolor|hide|hs\.test|importui|live\.test|p4\.test|p4e\.test|p4mv\.test|p5\.test|p6\.test|p7\.test|probespace|runshow|scriptbreaks|scriptexport|scriptsize|scriptw|sh2\.test|share\.test|todo4\.test|todo5\.test|todo6\.test|todo60\.test|todo61\.test|todo62\.test|todo63\.test|todo64\.test|todo64c\.test|todo65\.test|todo7\.test|todo74|todo74b|todo77|todo8\.test|todo9\.test|tpl\.test|trash\.test|verify)\.[0-9]+@(gmail|example)\.com$';
+where email ~ '^(actionfb|autoc|cr|exp\.test|focusctx|follow|groupcolor|hide|hs\.test|importui|live\.test|p4\.test|p4e\.test|p4mv\.test|p5\.test|p6\.test|p7\.test|pdfgrab|pdfseed|probe|probeenter|probespace|runshow|scriptbreaks|scriptexport|scriptsize|scriptw|sh2\.test|share\.test|todo4\.test|todo5\.test|todo6\.test|todo60\.test|todo61\.test|todo62\.test|todo63\.test|todo64\.test|todo64c\.test|todo65\.test|todo7\.test|todo74|todo74b|todo77|todo8\.test|todo9\.test|tpl\.test|trash\.test|verify)\.[0-9]+@(gmail|example)\.com$';
 
 -- 1. The accounts and what each one owns
 select a.email, a.id as user_id, a.created_at,
