@@ -472,10 +472,11 @@ async function refetchCue(supabase: Db, id: string) {
 
 /** Write positions 0..n-1 for `orderedIds`, skipping ids in `skip` (rows that
  *  are being inserted in parallel with their final position). */
-function writePositions(supabase: Db, rundownId: string, orderedIds: string[], skip: Set<string> = new Set()) {
+async function writePositions(supabase: Db, rundownId: string, orderedIds: string[], skip: Set<string> = new Set()): Promise<{ error: { message: string } | null }> {
   const rows = orderedIds.flatMap((id, i) => (skip.has(id) ? [] : [{ id, position: i, rundown_id: rundownId }]))
-  if (rows.length === 0) return Promise.resolve({ error: null })
-  return supabase.from('cues').upsert(rows as never, { onConflict: 'id' })
+  if (rows.length === 0) return { error: null }
+  const { error } = await supabase.from('cues').upsert(rows as never, { onConflict: 'id' })
+  return { error }
 }
 
 /** New cue rows as the client built them (copies, new cues, group headings). */
@@ -492,42 +493,63 @@ function insertRows(supabase: Db, rundownId: string, rows: NewCueRow[], orderedI
 
 /** Insert one cue at its place in `orderedIds` (add above/below): the insert
  *  and the repositioning of the other rows run in parallel. Idempotent. */
+/** Server-side stage timings (milliseconds only — no ids, no data). Returned
+ *  to the client, which logs them when localStorage['debug:timing']==='1'. */
+export type ServerTiming = Record<string, number>
+function stopwatch() {
+  const t0 = performance.now()
+  const out: ServerTiming = {}
+  return {
+    out,
+    /** Time a promise under `name` (measured from the action's start). */
+    time<T>(name: string, p: PromiseLike<T>): Promise<T> {
+      return Promise.resolve(p).then((v) => { out[name] = Math.round(performance.now() - t0); return v })
+    },
+    done() { out.total = Math.round(performance.now() - t0); return out },
+  }
+}
+
 export async function insertCueAt(rundownId: string, row: NewCueRow, orderedIds: string[]) {
-  const { supabase } = await getRundownAccess(rundownId)
+  const sw = stopwatch()
+  const { supabase } = await sw.time('auth', getRundownAccess(rundownId))
   const [ins, pos] = await Promise.all([
-    insertRows(supabase, rundownId, [row], orderedIds),
-    writePositions(supabase, rundownId, orderedIds, new Set([row.id])),
+    sw.time('insert', insertRows(supabase, rundownId, [row], orderedIds)),
+    sw.time('positions', writePositions(supabase, rundownId, orderedIds, new Set([row.id]))),
   ])
   const error = ins.error ?? pos.error
   if (error) return { error: error.message }
   // The client already has the row (it chose the id): nothing to return.
-  return { success: true as const }
+  return { success: true as const, serverTiming: sw.done() }
 }
 
-/** Duplicate with client-built copies: insert copies at their final positions
- *  while the other rows are repositioned, then copy the cells. Idempotent. */
+/** Duplicate with client-built copies. Two parallel chains:
+ *    insert copies → copy their cells   (cells only need the cue rows to exist)
+ *    reposition the other rows
+ *  so the cells write no longer waits for the positions write. Idempotent. */
 export async function duplicateCuesWithIds(
   rundownId: string,
   rows: NewCueRow[],
   cells: { cue_id: string; column_id: string; content: string; attachments?: CellAttachment[] | null }[],
   orderedIds: string[]
 ) {
-  const { supabase } = await getRundownAccess(rundownId)
+  const sw = stopwatch()
+  const { supabase } = await sw.time('auth', getRundownAccess(rundownId))
   if (rows.length === 0) return { error: 'Nothing to duplicate' }
   const newIds = new Set(rows.map((r) => r.id))
+  const insertThenCells = async () => {
+    const ins = await sw.time('insert', insertRows(supabase, rundownId, rows, orderedIds))
+    if (ins.error || cells.length === 0) return ins
+    return sw.time('cells', supabase
+      .from('cells')
+      .upsert(cells.map((c) => ({ ...c, attachments: c.attachments ?? [] })) as never, { onConflict: 'cue_id,column_id', ignoreDuplicates: true }))
+  }
   const [ins, pos] = await Promise.all([
-    insertRows(supabase, rundownId, rows, orderedIds),
-    writePositions(supabase, rundownId, orderedIds, newIds),
+    insertThenCells(),
+    sw.time('positions', writePositions(supabase, rundownId, orderedIds, newIds)),
   ])
   const error = ins.error ?? pos.error
   if (error) return { error: error.message }
-  if (cells.length > 0) {
-    const { error: cErr } = await supabase
-      .from('cells')
-      .upsert(cells.map((c) => ({ ...c, attachments: c.attachments ?? [] })) as never, { onConflict: 'cue_id,column_id', ignoreDuplicates: true })
-    if (cErr) return { error: cErr.message }
-  }
-  return { success: true }
+  return { success: true, serverTiming: sw.done() }
 }
 
 /** Group with a client-built heading id: heading + repositioning in parallel,

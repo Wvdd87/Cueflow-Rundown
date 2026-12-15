@@ -10,6 +10,7 @@ import {
   isNetworkError,
   errorOf,
   bulkLabel,
+  serverTimingOf,
   type SyncSnapshot,
 } from './actionFeedback'
 
@@ -243,6 +244,12 @@ describe('write tracking', () => {
 })
 
 describe('small helpers', () => {
+  it('serverTimingOf formats numeric stage timings only', () => {
+    expect(serverTimingOf({ success: true, serverTiming: { auth: 3, cells: 40, total: 61 } })).toBe(' (server: auth 3, cells 40, total 61ms)')
+    expect(serverTimingOf({ success: true, serverTiming: { x: 'secret' } })).toBe('')
+    expect(serverTimingOf({ success: true })).toBe('')
+    expect(serverTimingOf(undefined)).toBe('')
+  })
   it('errorOf / isNetworkError / bulkLabel', () => {
     expect(errorOf({ error: 'x' })).toBe('x')
     expect(errorOf({ success: true })).toBeNull()
