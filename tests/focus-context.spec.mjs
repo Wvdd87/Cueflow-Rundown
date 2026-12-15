@@ -4,7 +4,7 @@ import { BASE } from './e2e/guard.mjs'
 // (Space / Enter / ⌘V), pasted text loses its colour, `> ` is typed literally,
 // clicking a collapsed script expands + focuses it, and cell copy/paste is the
 // explicit "Copy cells" / "Paste cells" buttons (⌘C/⌘V no longer grid shortcuts).
-// Run: node tests/focus-context.spec.mjs   (dev server on localhost:3000)
+// Run (test Supabase project only): node tests/e2e/run.mjs tests/focus-context.spec.mjs — see docs/import.md
 import { chromium } from 'playwright'
 const rand = Math.floor(Math.random() * 1e6)
 const EMAIL = `focusctx.${rand}@example.com`

@@ -2,7 +2,7 @@
 import { BASE } from './e2e/guard.mjs'
 // Todo #7 — Rundown settings: Display (time format) and Numbering tabs
 // Run with:  node tests/todo7-rundown-settings.spec.mjs
-// Requires dev server on localhost:3000 AND the phase12 migration applied.
+// Run via tests/e2e/run.mjs against a test Supabase project (docs/import.md), with the phase12 migration applied.
 
 import { chromium } from 'playwright'
 

@@ -3,7 +3,7 @@ import { BASE } from './e2e/guard.mjs'
 // Group header colour: a group header can be given a background colour from
 // its options menu (same palette as cues), the band turns that colour, its text
 // stays readable, child cues pick up the accent, and it survives a reload.
-// Run: node tests/group-color.spec.mjs   (dev server on localhost:3000)
+// Run (test Supabase project only): node tests/e2e/run.mjs tests/group-color.spec.mjs — see docs/import.md
 import { chromium } from 'playwright'
 const EMAIL = `groupcolor.${Math.floor(Math.random() * 1e6)}@example.com`
 let pass = 0, fail = 0

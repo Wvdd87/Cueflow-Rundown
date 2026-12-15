@@ -40,3 +40,14 @@ localStorage.setItem('debug:timing', '1')   // off: removeItem('debug:timing')
 ```
 
 Every editor action then logs `[timing] <action> <ms>ms`, with the action name and duration only (no data, ids, keys or URLs). `insertCueAt` and `duplicateWithIds` also print their server-side stage times, e.g. `(server: auth 8, insert 45, positions 60, cells 30, total 70ms)`. Dashboard creates and export log the same way.
+
+## Browser tests
+
+`tests/action-feedback.spec.mjs` and `tests/run-show-loading.spec.mjs` sign up accounts and write data, so they run **only** through the guarded runner against a separate test Supabase project, never production:
+
+```bash
+E2E_ALLOW_WRITES=1 E2E_SUPABASE_URL=… E2E_SUPABASE_ANON_KEY=… E2E_SUPABASE_SERVICE_ROLE_KEY=… \
+  node tests/e2e/run.mjs tests/action-feedback.spec.mjs tests/run-show-loading.spec.mjs
+```
+
+The runner refuses the production project and the `.env.local` project, and deletes its accounts and their data afterwards. Setup, checks and cleanup: [docs/import.md → "Running the browser tests safely"](import.md#running-the-browser-tests-safely).

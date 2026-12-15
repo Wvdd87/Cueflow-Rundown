@@ -3,7 +3,7 @@ import { BASE, SB, ANON } from './e2e/guard.mjs'
 // Script drawers and group/heading bands are constrained to the visible width
 // of the rundown scroll container: text wraps inside the window, stays put when
 // the grid scrolls sideways, and script blocks span the full visible width.
-// Run: node tests/script-visible-width.spec.mjs   (dev server on localhost:3000)
+// Run (test Supabase project only): node tests/e2e/run.mjs tests/script-visible-width.spec.mjs — see docs/import.md
 import { chromium } from 'playwright'
 const EMAIL = `scriptw.${Math.floor(Math.random() * 1e6)}@example.com`
 let pass = 0, fail = 0

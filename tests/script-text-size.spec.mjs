@@ -3,7 +3,7 @@ import { BASE } from './e2e/guard.mjs'
 // Script text size setting (Display tab): Small 11 / Medium 13 (default) /
 // Large 15 px, live preview before saving, applies to all script blocks via
 // --script-font-size, and persists across reload (per-user, localStorage).
-// Run: node tests/script-text-size.spec.mjs   (dev server on localhost:3000)
+// Run (test Supabase project only): node tests/e2e/run.mjs tests/script-text-size.spec.mjs — see docs/import.md
 import { chromium } from 'playwright'
 const EMAIL = `scriptsize.${Math.floor(Math.random() * 1e6)}@example.com`
 let pass = 0, fail = 0

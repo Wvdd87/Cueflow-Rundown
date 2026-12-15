@@ -3,7 +3,7 @@ import { BASE } from './e2e/guard.mjs'
 // Browser check of the CSV/XLSX import UI (/import).
 //
 //   IMPORT_ENABLED=1 npm run dev               # or: IMPORT_ENABLED=1 npx next start
-//   BASE=http://localhost:3000 node tests/import-ui.spec.mjs
+//   node tests/e2e/run.mjs tests/import-ui.spec.mjs   (test Supabase project only — see docs/import.md)
 //   OFF_BASE=http://localhost:3001 …            # optional: a second server WITHOUT the flag
 //   SHOTS=/some/dir …                           # optional: where screenshots go
 //

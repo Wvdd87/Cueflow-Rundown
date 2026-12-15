@@ -123,6 +123,8 @@ Optional: `E2E_PORT` (default 3999; the flag-off server uses the next port up).
 
 Each spec imports `tests/e2e/guard.mjs` first. The guard exits unless the spec was started by the runner (it checks a random token in a gitignored lock file) and unless the target passes the same checks. Running `node tests/some.spec.mjs` directly is refused.
 
+`npm test` also runs `tests/e2e/target.test.mjs` (no network). It fails if a script in `tests/` does not import the guard first, if the production project or the `.env.local` project would be accepted as a target, or if a spec's email prefix is missing from `supabase/maintenance/find-test-data.sql`.
+
 ### Cleanup
 
 When the run ends, the runner deletes every account it created. This also happens after a failing spec, a crash or Ctrl-C. It selects accounts that both:
@@ -133,8 +135,9 @@ When the run ends, the runner deletes every account it created. This also happen
 For each account it:
 
 1. deletes that account's attachment files from the `cell-attachments` bucket, since storage does not cascade;
-2. deletes the auth user, which cascades to its profile, its team, and the team's events, rundowns, cues, columns, cells, notes and share links;
-3. checks that no team owned by the account remains.
+2. deletes the team it owns, which cascades to the team's events, rundowns, cues, columns, cells, notes, share and collaboration links;
+3. deletes the auth user, which cascades to its profile and private notes;
+4. checks that no team owned by the account remains.
 
 It prints counts only, never emails, keys or URLs.
 
@@ -142,7 +145,11 @@ Note that the runner rebuilds `.next` against the test project. Run `npm run bui
 
 ### Removing test data that older runs left in production
 
-Before this guard existed, spec runs signed up accounts in the production project with addresses `<prefix>.<number>@gmail.com`, for example `importui.123456@gmail.com` or `todo61.test.4242@gmail.com`. Find them with the read-only queries in `supabase/maintenance/find-test-data.sql` (accounts, what cascades, safety checks, storage files), then:
+Before this guard existed, spec runs signed up accounts in the production project with addresses `<prefix>.<number>@gmail.com`, for example `importui.123456@gmail.com` or `todo61.test.4242@gmail.com`.
+
+**How to recognize test data:** the account email is one of the spec prefixes listed in `find-test-data.sql` (such as `p4.test`, `todo61.test`, `importui`, `hide`) followed by a dot, a long number (a timestamp) and `@gmail.com` (old runs) or `@example.com` (current specs, test projects only). Everything a test account made sits in the team it owns. Look at the list before deleting: a real person could in theory have a Gmail address of that shape, and safety check 3a below catches any test team that has a real member.
+
+Find them with the read-only queries in `supabase/maintenance/find-test-data.sql` (accounts, what cascades, safety checks, storage files), then:
 
 1. **Check that deleting is safe:**
    - no team owned by a test account may have a non-test member;

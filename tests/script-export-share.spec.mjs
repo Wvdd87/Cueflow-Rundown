@@ -5,7 +5,7 @@ import { BASE } from './e2e/guard.mjs'
 //  - Export routes include scripts only with ?scripts=1.
 //  - Share links: per-link "Show script text" (off by default). When off, the
 //    script text is not even sent to the viewer (needs schema_phase27.sql).
-// Run: node tests/script-export-share.spec.mjs   (dev server on localhost:3000)
+// Run (test Supabase project only): node tests/e2e/run.mjs tests/script-export-share.spec.mjs — see docs/import.md
 import { chromium } from 'playwright'
 const EMAIL = `scriptexport.${Math.floor(Math.random() * 1e6)}@example.com`
 const SCRIPT_1 = 'Welcome to the gala'

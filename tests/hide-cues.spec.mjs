@@ -6,7 +6,7 @@ import { BASE, SB, ANON } from './e2e/guard.mjs'
 // views (next/prev skip it), can't be hidden while running, hides groups as a
 // unit, and is excluded from exports unless asked for.
 // Requires supabase/schema_phase28.sql.
-// Run: node tests/hide-cues.spec.mjs   (dev server on localhost:3000)
+// Run (test Supabase project only): node tests/e2e/run.mjs tests/hide-cues.spec.mjs — see docs/import.md
 import { chromium } from 'playwright'
 const EMAIL = `hide.${Math.floor(Math.random() * 1e6)}@example.com`
 let pass = 0, fail = 0
