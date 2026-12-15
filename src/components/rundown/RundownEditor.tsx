@@ -24,7 +24,9 @@ import { RulesPanel } from './RulesPanel'
 import { evaluateRules } from '@/lib/rules'
 import { useDebouncedValue } from './useDebouncedValue'
 import { normalizeStatus, type RundownStatus } from '@/lib/rundownStatus'
-import { createAdminActions, createCollabActions } from './rundownActions'
+import { createAdminActions, createCollabActions, READ_ONLY_ACTIONS, nonIdempotentActions, type NewCueRow, type CellCopy } from './rundownActions'
+import { trackActions, timeActions, mergeById, newId, bulkLabel } from '@/lib/actionFeedback'
+import { useOptimisticActions, useBulkProgress, reportActionError } from '@/components/feedback/feedback'
 import { collabTakeControl } from '@/app/actions/collab'
 import type { CollabContext } from './RundownDataContext'
 import { useUndoHistory } from './useUndoHistory'
@@ -161,10 +163,20 @@ export function RundownEditor({
   initialPrivateNotes,
   collab = null,
 }: RundownEditorProps) {
+  // Every write goes through the sync tracker (header indicator, leave-page
+  // guard, re-send after a network failure) and the opt-in timing log.
+  const { saveStatus, trackSave, tracker } = useSaveStatus()
   const actions = useMemo(
-    () => (collab ? createCollabActions(collab.token) : createAdminActions(rundown.id)),
-    [collab, rundown.id]
+    () => trackActions(
+      timeActions(collab ? createCollabActions(collab.token) : createAdminActions(rundown.id)),
+      tracker,
+      { readOnly: READ_ONLY_ACTIONS, noRetry: nonIdempotentActions(!!collab) }
+    ),
+    [collab, rundown.id, tracker]
   )
+  // Optimistic row actions: pending rows, rollback + Retry, per-action locks.
+  const opt = useOptimisticActions()
+  const bulkProgress = useBulkProgress()
   const [cues, setCues] = useState<Cue[]>(() => initialCues.map(normalizeCue))
   const [columns, setColumns] = useState<Column[]>(initialColumns)
   const [cells, setCells] = useState<Record<string, string>>(() =>
@@ -200,15 +212,12 @@ export function RundownEditor({
   const [trashOpen, setTrashOpen] = useState(false)
   const [rundownStatus, setRundownStatus] = useState<RundownStatus>(normalizeStatus(rundown.status))
   const [statusSaving, setStatusSaving] = useState(false)
-  const [duplicatingIds, setDuplicatingIds] = useState<Set<string>>(new Set())
-  const [batchDuplicating, setBatchDuplicating] = useState(false)
-  const { saveStatus, trackSave } = useSaveStatus()
   const handleRulesChange = useCallback((next: RundownRule[]) => {
     setRules(next)
-    trackSave(updateRundownRules(rundown.id, next)).then((r) => {
+    tracker.track(() => updateRundownRules(rundown.id, next)).then((r) => {
       if (r?.error) toast.error(r.error)
     })
-  }, [rundown.id, trackSave])
+  }, [rundown.id, tracker])
   const [finalizeWarningOpen, setFinalizeWarningOpen] = useState(false)
   const [takeoverOpen, setTakeoverOpen] = useState(false)
   const [filters, setFilters] = useState<CueFilterState>(() => emptyFilters())
@@ -243,10 +252,10 @@ export function RundownEditor({
   cuesRef.current = cues
   const cellsRef = useRef(cells)
   cellsRef.current = cells
+  const cellAttachmentsRef = useRef(cellAttachments)
+  cellAttachmentsRef.current = cellAttachments
   const privateNotesRef = useRef(privateNotes)
   privateNotesRef.current = privateNotes
-  // Prevents double-submit when add buttons are clicked rapidly
-  const addingRef = useRef(false)
   // A newly-added cue is first rendered with a temporary client-side id, then
   // swapped for the real DB id once the insert resolves. Without this map, that
   // swap changes the row's React key, which unmounts/remounts CueRow — dropping
@@ -277,7 +286,7 @@ export function RundownEditor({
       if (e.key !== 'z' && e.key !== 'y') return
       e.preventDefault()
       // Guard: ignore keydown repeats and concurrent async operations
-      if (undoExecutingRef.current) return
+      if (e.repeat || undoExecutingRef.current) return
       undoExecutingRef.current = true
       try {
         if (e.key === 'z' && !e.shiftKey) {
@@ -443,16 +452,24 @@ export function RundownEditor({
       }))
   , [layout, rundownSettings])
 
+  // Optimistic: the badge changes at once; a small spinner shows only if the
+  // save is slow; on failure the old status comes back with a Retry option.
+  const rundownStatusRef = useRef(rundownStatus)
+  rundownStatusRef.current = rundownStatus
   const commitStatusChange = useCallback(async (next: RundownStatus) => {
-    setRundownStatus(next)
+    const prev = rundownStatusRef.current
     setStatusSaving(true)
     try {
-      const result = await updateRundownStatus(rundown.id, next)
-      if (result?.error) toast.error(result.error)
+      await opt.run({
+        label: 'Status change',
+        apply: () => setRundownStatus(next),
+        rollback: () => setRundownStatus(prev),
+        commit: () => tracker.track(() => updateRundownStatus(rundown.id, next, { revalidate: false })),
+      })
     } finally {
       setStatusSaving(false)
     }
-  }, [rundown.id])
+  }, [rundown.id, opt, tracker])
 
   const handleChangeStatus = useCallback((next: RundownStatus) => {
     if (next === 'finalized' && notFinalCues.length > 0) {
@@ -583,12 +600,8 @@ export function RundownEditor({
   // click until live mode is on. Everything before the first await runs
   // synchronously in the click handler, so the loading state lands on the very
   // next paint. On failure/timeout the button is restored and the error shown.
-  const [showStarting, setShowStarting] = useState(false)
-  const showStartingRef = useRef(false)
-  const startShow = useCallback(async (fromCueId?: string) => {
-    if (showStartingRef.current) return
-    showStartingRef.current = true
-    setShowStarting(true)
+  const showStarting = opt.lock.held.has('run-show')
+  const startShow = useCallback((fromCueId?: string) => opt.lock.run('run-show', async () => {
     try {
       const claim = collab ? collabTakeControl(collab.token) : takeShowControl(rundown.id)
       let timer: ReturnType<typeof setTimeout> | undefined
@@ -603,12 +616,9 @@ export function RundownEditor({
       // "Starting…" to "End show" with no flash of "Run show" in between.
       live.start(fromCueId)
     } catch (err) {
-      toast.error(`Couldn't start the show: ${err instanceof Error ? err.message : String(err)}`)
-    } finally {
-      showStartingRef.current = false
-      setShowStarting(false)
+      reportActionError(`Couldn't start the show: ${err instanceof Error ? err.message : String(err)}`, () => { void startShow(fromCueId) })
     }
-  }, [collab, rundown.id, leader, live])
+  }), [collab, rundown.id, leader, live, opt.lock])
 
   // When another operator is actively running the show, clicking "Run show"
   // asks whether to resume from their current cue or start over (#68). The cue
@@ -798,192 +808,158 @@ export function RundownEditor({
     [selectableIds]
   )
 
+  // Reload cues + cells from the server. Server rows replace local ones by id;
+  // own optimistic rows that are still in flight are kept, so nothing shows
+  // twice or flickers away. A failed load leaves the local state alone.
   const refreshCues = useCallback(async () => {
     const r = await actions.getRundownCues()
-    setCues(r.cues.map(normalizeCue))
-    setCells(cellsToMap(r.cells))
-    setCellAttachments(cellAttachmentsToMap(r.cells))
-  }, [actions])
+    if ((r as { error?: string }).error) return
+    const keep = (cueId: string) => opt.pendingRef.current.has(cueId)
+    setCues((prev) => mergeById(prev, r.cues.map(normalizeCue), (c) => keep(c.id)))
+    const keepLocal = <T,>(prev: Record<string, T>, next: Record<string, T>) => {
+      for (const [k, v] of Object.entries(prev)) if (!(k in next) && keep(k.slice(0, k.indexOf(':')))) next[k] = v
+      return next
+    }
+    setCells((prev) => keepLocal(prev, cellsToMap(r.cells)))
+    setCellAttachments((prev) => keepLocal(prev, cellAttachmentsToMap(r.cells)))
+  }, [actions, opt.pendingRef])
 
-  // --- Add cue ---
-  async function handleAddCue() {
-    if (addingRef.current) return
-    addingRef.current = true
-    const maxPos = cues.reduce((m, c) => Math.max(m, c.position), -1)
-    const optimisticCue: Cue = {
-      id: `temp-${Date.now()}`,
-      rundown_id: rundown.id,
-      position: maxPos + 1,
-      cue_number: '',
-      cue_type: 'cue',
-      group_id: null,
-      title: '',
-      subtitle: null,
-      start_type: 'soft',
-      start_time_override: null,
-      auto_start: false,
-      duration_ms: 0,
-      duration_mode: 'manual',
-      scripts: [],
-      not_final: false,
-      hidden: false,
-      background_color: null,
-      locked: false,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-      deleted_at: null,
-    }
-    setCues((prev) => [...prev, optimisticCue])
-    setFocusCueId(optimisticCue.id)
-    cueRenderKeyRef.current.set(optimisticCue.id, optimisticCue.id)
-    try {
-      const result = await actions.addCue(maxPos)
-      if (result.error) {
-        toast.error(result.error)
-        setCues((prev) => prev.filter((c) => c.id !== optimisticCue.id))
-        setFocusCueId(null)
-        cueRenderKeyRef.current.delete(optimisticCue.id)
-      } else if (result.cue) {
-        const realCue = normalizeCue(result.cue)
-        const stableKey = cueRenderKeyRef.current.get(optimisticCue.id) ?? optimisticCue.id
-        cueRenderKeyRef.current.delete(optimisticCue.id)
-        cueRenderKeyRef.current.set(realCue.id, stableKey)
-        // Merge onto whatever is currently in local state (not `realCue` wholesale) —
-        // the user may have already typed into and confirmed the title while the
-        // insert was in flight, and that edit must win over the DB's empty value.
-        setCues((prev) => prev.map((c) => (c.id === optimisticCue.id
-          ? { ...c, id: realCue.id, cue_number: realCue.cue_number, position: realCue.position, created_at: realCue.created_at, updated_at: realCue.updated_at }
-          : c)))
-        setFocusCueId(realCue.id)
-        history.push({
-          label: 'Add cue',
-          undo: async () => {
-            setCues((prev) => prev.filter((c) => c.id !== realCue.id))
-            await actions.deleteCue(realCue.id)
-          },
-          redo: async () => {
-            await actions.restoreCue(realCue.id)
-            await refreshCues()
-          },
-        })
-      }
-    } finally {
-      addingRef.current = false
-    }
-  }
+  /** A collaboration-link insert came back with a server-chosen id: swap the
+   *  optimistic row's id, keeping its render key (and any edit in progress). */
+  const adoptServerCue = useCallback((tempId: string, real: Cue) => {
+    if (real.id === tempId) return
+    const stableKey = cueRenderKeyRef.current.get(tempId) ?? tempId
+    cueRenderKeyRef.current.delete(tempId)
+    cueRenderKeyRef.current.set(real.id, stableKey)
+    // Merge onto the current local row: the user may already have typed into it.
+    setCues((prev) => prev.map((c) => (c.id === tempId
+      ? { ...c, id: real.id, cue_number: real.cue_number, created_at: real.created_at, updated_at: real.updated_at }
+      : c)))
+    setFocusCueId((f) => (f === tempId ? real.id : f))
+  }, [])
 
-  async function handleAddHeading() {
-    if (addingRef.current) return
-    addingRef.current = true
-    const maxPos = cues.reduce((m, c) => Math.max(m, c.position), -1)
-    const optimisticCue: Cue = {
-      id: `temp-${Date.now()}`,
-      rundown_id: rundown.id,
-      position: maxPos + 1,
-      cue_number: '',
-      cue_type: 'heading',
-      group_id: null,
-      title: '',
-      subtitle: null,
-      start_type: 'soft',
-      start_time_override: null,
-      auto_start: false,
-      duration_ms: 0,
-      duration_mode: 'manual',
-      scripts: [],
-      not_final: false,
-      hidden: false,
-      background_color: null,
-      locked: false,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-      deleted_at: null,
-    }
-    setCues((prev) => [...prev, optimisticCue])
-    setFocusCueId(optimisticCue.id)
-    cueRenderKeyRef.current.set(optimisticCue.id, optimisticCue.id)
-    try {
-      const result = await actions.addHeading(maxPos)
-      if (result.error) {
-        toast.error(result.error)
-        setCues((prev) => prev.filter((c) => c.id !== optimisticCue.id))
-        setFocusCueId(null)
-        cueRenderKeyRef.current.delete(optimisticCue.id)
-      } else if (result.cue) {
-        const realCue = normalizeCue(result.cue)
-        const stableKey = cueRenderKeyRef.current.get(optimisticCue.id) ?? optimisticCue.id
-        cueRenderKeyRef.current.delete(optimisticCue.id)
-        cueRenderKeyRef.current.set(realCue.id, stableKey)
-        setCues((prev) => prev.map((c) => (c.id === optimisticCue.id
-          ? { ...c, id: realCue.id, cue_number: realCue.cue_number, position: realCue.position, created_at: realCue.created_at, updated_at: realCue.updated_at }
-          : c)))
-        setFocusCueId(realCue.id)
-        history.push({
-          label: 'Add heading',
-          undo: async () => {
-            setCues((prev) => prev.filter((c) => c.id !== realCue.id))
-            await actions.deleteCue(realCue.id)
-          },
-          redo: async () => {
-            await actions.restoreCue(realCue.id)
-            await refreshCues()
-          },
-        })
-      }
-    } finally {
-      addingRef.current = false
-    }
+  // --- Add cue / heading at the end ---
+  // Optimistic: the row appears at once (dimmed while unconfirmed). It has a
+  // client-generated id, so a retried request can never add a second row.
+  // One add at a time (double clicks are ignored while one is in flight).
+  const blankRow = (id: string, kind: 'cue' | 'heading', position: number, groupId: string | null = null): Cue => ({
+    id,
+    rundown_id: rundown.id,
+    position,
+    cue_number: '',
+    cue_type: kind,
+    group_id: groupId,
+    title: '',
+    subtitle: null,
+    start_type: 'soft',
+    start_time_override: null,
+    auto_start: false,
+    duration_ms: 0,
+    duration_mode: 'manual',
+    scripts: [],
+    not_final: false,
+    hidden: false,
+    background_color: null,
+    locked: false,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+    deleted_at: null,
+  })
+
+  async function addAtEnd(kind: 'cue' | 'heading') {
+    await opt.lock.run('add', async () => {
+      const maxPos = cuesRef.current.reduce((m, c) => Math.max(m, c.position), -1)
+      const tempId = newId()
+      const row = blankRow(tempId, kind, maxPos + 1)
+      const label = kind === 'cue' ? 'Add cue' : 'Add heading'
+      cueRenderKeyRef.current.set(tempId, tempId)
+      await opt.run({
+        label,
+        pendingIds: [tempId],
+        apply: () => {
+          setCues((prev) => (prev.some((c) => c.id === tempId) ? prev : [...prev, row]))
+          setFocusCueId(tempId)
+        },
+        rollback: () => {
+          setCues((prev) => prev.filter((c) => c.id !== tempId))
+          setFocusCueId((f) => (f === tempId ? null : f))
+        },
+        commit: () => (kind === 'cue'
+          ? actions.addCue(maxPos, undefined, { id: tempId })
+          : actions.addHeading(maxPos, { id: tempId })),
+        onSuccess: (result) => {
+          if (!result.cue) return
+          const realCue = normalizeCue(result.cue)
+          adoptServerCue(tempId, realCue)
+          history.push({
+            label,
+            undo: async () => {
+              setCues((prev) => prev.filter((c) => c.id !== realCue.id))
+              await actions.deleteCue(realCue.id)
+            },
+            redo: async () => {
+              await actions.restoreCue(realCue.id)
+              await refreshCues()
+            },
+          })
+        },
+      })
+    })
   }
+  const handleAddCue = () => addAtEnd('cue')
+  const handleAddHeading = () => addAtEnd('heading')
+
+  const convertRow = useCallback((id: string, updates: Partial<Cue>, label: string) => {
+    const snap = cuesRef.current.find((c) => c.id === id)
+    if (!snap) return
+    void opt.run({
+      label,
+      apply: () => setCues((prev) => prev.map((c) => (c.id === id ? { ...c, ...updates } : c))),
+      rollback: () => setCues((prev) => prev.map((c) => (c.id === id ? snap : c))),
+      commit: () => actions.updateCue(id, updates),
+    })
+  }, [actions, opt])
 
   const handleConvertToHeading = useCallback((id: string) => {
-    setCues((prev) =>
-      prev.map((c) =>
-        c.id === id
-          ? { ...c, cue_type: 'heading' as const, group_id: null, duration_ms: 0, start_type: 'soft' as const, start_time_override: null }
-          : c
-      )
-    )
-    actions.updateCue(id, { cue_type: 'heading', group_id: null, duration_ms: 0, start_type: 'soft', start_time_override: null }).then((r) => {
-      if (r.error) { toast.error(r.error); refreshCues() }
-    })
-  }, [actions, refreshCues])
+    convertRow(id, { cue_type: 'heading', group_id: null, duration_ms: 0, start_type: 'soft', start_time_override: null }, 'Convert to group')
+  }, [convertRow])
 
   const handleConvertToCue = useCallback((id: string) => {
-    setCues((prev) =>
-      prev.map((c) => c.id === id ? { ...c, cue_type: 'cue' as const } : c)
-    )
-    actions.updateCue(id, { cue_type: 'cue' }).then((r) => {
-      if (r.error) { toast.error(r.error); refreshCues() }
-    })
-  }, [actions, refreshCues])
+    convertRow(id, { cue_type: 'cue' }, 'Convert to cue')
+  }, [convertRow])
 
   const handleAddCueAt = useCallback(async (id: string, direction: 'above' | 'below') => {
-    if (addingRef.current) return
-    addingRef.current = true
-    const sorted = [...cuesRef.current].sort((a, b) => a.position - b.position)
-    const idx = sorted.findIndex((c) => c.id === id)
-    if (idx < 0) { addingRef.current = false; return }
-    const targetCue = sorted[idx]
-    // Inherit the group_id so cues added inside a group stay inside it (#45)
-    const groupId = targetCue.group_id ?? undefined
-    try {
-      const r = await actions.addCue(sorted.length, groupId)
-      if (r.error || !r.cue) { toast.error(r.error ?? 'Failed to add cue'); return }
-      const newCue = normalizeCue(r.cue)
-      setFocusCueId(newCue.id)
+    await opt.lock.run('add', async () => {
+      const sorted = [...cuesRef.current].sort((a, b) => a.position - b.position)
+      const idx = sorted.findIndex((c) => c.id === id)
+      if (idx < 0) return
+      // Inherit the group_id so cues added inside a group stay inside it (#45)
+      const groupId = sorted[idx].group_id ?? null
+      const tempId = newId()
       const orderIds = sorted.map((c) => c.id)
-      orderIds.splice(direction === 'above' ? idx : idx + 1, 0, newCue.id)
-      // Optimistic reorder: avoid a refreshCues() roundtrip that can race with Supabase replication
-      setCues(() => orderIds.map((oid, i) => {
-        if (oid === newCue.id) return { ...newCue, position: i }
-        const c = cuesRef.current.find((x) => x.id === oid)
-        return c ? { ...c, position: i } : null
-      }).filter(Boolean) as typeof sorted)
-      await actions.reorderCues(orderIds)
-    } finally {
-      addingRef.current = false
-    }
-  }, [rundown.id, setFocusCueId])
+      orderIds.splice(direction === 'above' ? idx : idx + 1, 0, tempId)
+      const pm = new Map(orderIds.map((oid, i) => [oid, i]))
+      const oldPos = new Map(sorted.map((c) => [c.id, c.position]))
+      cueRenderKeyRef.current.set(tempId, tempId)
+      await opt.run({
+        label: 'Add cue',
+        pendingIds: [tempId],
+        apply: () => {
+          setCues((prev) => [
+            ...prev.filter((c) => c.id !== tempId).map((c) => ({ ...c, position: pm.get(c.id) ?? c.position })),
+            blankRow(tempId, 'cue', pm.get(tempId)!, groupId),
+          ])
+          setFocusCueId(tempId)
+        },
+        rollback: () => {
+          setCues((prev) => prev.filter((c) => c.id !== tempId).map((c) => ({ ...c, position: oldPos.get(c.id) ?? c.position })))
+          setFocusCueId((f) => (f === tempId ? null : f))
+        },
+        commit: () => actions.insertCueAt({ id: tempId, cue_type: 'cue', group_id: groupId }, orderIds),
+        onSuccess: (r) => { if (r.cue) adoptServerCue(tempId, normalizeCue(r.cue)) },
+      })
+    })
+  }, [actions, opt, adoptServerCue, rundown.id])
 
   const handleAddCueAtHeading = useCallback(async (id: string, direction: 'above' | 'below') => {
     if (direction === 'above') {
@@ -1020,55 +996,129 @@ export function RundownEditor({
         : { ...c, position: pm.get(c.id) ?? c.position }
       )
     })
-    const [r1, r2] = await Promise.all([
-      actions.updateCue(cueId, { group_id: null }),
-      actions.reorderCues(withoutCue),
-    ])
-    const r = r1.error ? r1 : r2
+    const r = await actions.moveCues(withoutCue, { id: cueId, group_id: null })
     if (r.error) { toast.error(r.error); refreshCues() }
   }, [layout, actions, refreshCues])
 
-  const handleDuplicateSingle = useCallback(async (id: string) => {
-    setDuplicatingIds((prev) => new Set(prev).add(id))
-    try {
-      const r = await actions.duplicateCues([id])
-      if (r.error) { toast.error(r.error); return }
-      await refreshCues()
-      // Drop into the new row's title with the copied text selected, so the
-      // user can immediately type over it or extend it (#71.2). The collab RPC
-      // doesn't return the new id, so this is an owner-side nicety.
-      const newId = r.newIds?.[id]
-      if (newId) {
-        setFocusSelectAll(true)
-        setFocusCueId(newId)
+  // --- Duplicate (single + batch) ---
+  // Copies are built here with new ids and appear at once right after their
+  // source (dimmed until confirmed); one action writes them. A second click
+  // while a duplicate is in flight is ignored.
+  const duplicateIds = useCallback(async (ids: string[], focusCopy: boolean) => {
+    await opt.lock.run('duplicate', async () => {
+      const sorted = [...cuesRef.current].sort((a, b) => a.position - b.position)
+      const src = sorted.filter((c) => ids.includes(c.id))
+      if (src.length === 0) return
+      const copyOf = new Map(src.map((c) => [c.id, newId()]))
+      const order: string[] = []
+      for (const c of sorted) {
+        order.push(c.id)
+        const copy = copyOf.get(c.id)
+        if (copy) order.push(copy)
       }
-    } finally {
-      setDuplicatingIds((prev) => { const n = new Set(prev); n.delete(id); return n })
-    }
-  }, [actions, refreshCues])
+      const pm = new Map(order.map((oid, i) => [oid, i]))
+      const oldPos = new Map(sorted.map((c) => [c.id, c.position]))
+      const now = new Date().toISOString()
+      // Same fields the server copy always took (hidden / auto_start are not copied).
+      const rows: Cue[] = src.map((c) => ({
+        ...blankRow(copyOf.get(c.id)!, c.cue_type, pm.get(copyOf.get(c.id)!)!, c.group_id),
+        title: c.title, subtitle: c.subtitle, start_type: c.start_type, start_time_override: c.start_time_override,
+        duration_ms: c.duration_ms, duration_mode: c.duration_mode, scripts: c.scripts, not_final: c.not_final,
+        background_color: c.background_color, locked: c.locked, created_at: now, updated_at: now,
+      }))
+      const newRows: NewCueRow[] = rows.map((r) => ({
+        id: r.id, cue_type: r.cue_type, group_id: r.group_id, title: r.title, subtitle: r.subtitle,
+        start_type: r.start_type, start_time_override: r.start_time_override, duration_ms: r.duration_ms,
+        duration_mode: r.duration_mode, scripts: r.scripts, not_final: r.not_final,
+        background_color: r.background_color, locked: r.locked,
+      }))
+      const cellCopies: CellCopy[] = []
+      const localCells: Record<string, string> = {}
+      const localAtt: Record<string, CellAttachment[]> = {}
+      for (const c of src) {
+        const copyId = copyOf.get(c.id)!
+        const prefix = `${c.id}:`
+        const keys = new Set([...Object.keys(cellsRef.current), ...Object.keys(cellAttachmentsRef.current)].filter((k) => k.startsWith(prefix)))
+        for (const k of keys) {
+          const colId = k.slice(prefix.length)
+          const content = cellsRef.current[k] ?? ''
+          const attachments = cellAttachmentsRef.current[k] ?? []
+          cellCopies.push({ cue_id: copyId, column_id: colId, content, attachments })
+          localCells[`${copyId}:${colId}`] = content
+          if (attachments.length) localAtt[`${copyId}:${colId}`] = attachments
+        }
+      }
+      const copyIds = rows.map((r) => r.id)
+      const copySet = new Set(copyIds)
+      const label = src.length > 1 ? `Duplicate ${src.length} cues` : 'Duplicate cue'
+      const done = src.length > 1 ? bulkProgress(bulkLabel('Duplicating', src.length)) : null
+      try {
+        await opt.run({
+          label,
+          pendingIds: copyIds,
+          apply: () => {
+            setCues((prev) => [
+              ...prev.filter((c) => !copySet.has(c.id)).map((c) => ({ ...c, position: pm.get(c.id) ?? c.position })),
+              ...rows,
+            ])
+            setCells((m) => ({ ...m, ...localCells }))
+            setCellAttachments((m) => ({ ...m, ...localAtt }))
+            // Drop into the copy's title with its text selected (#71.2).
+            if (focusCopy && !collab) { setFocusSelectAll(true); setFocusCueId(copyIds[0]) }
+          },
+          rollback: () => {
+            setCues((prev) => prev.filter((c) => !copySet.has(c.id)).map((c) => ({ ...c, position: oldPos.get(c.id) ?? c.position })))
+            setFocusCueId((f) => (f && copySet.has(f) ? null : f))
+          },
+          commit: () => actions.duplicateWithIds(src.map((c) => c.id), newRows, cellCopies, order),
+          onSuccess: (r) => {
+            if (r.refetch) { void refreshCues(); return } // collaboration link: server-chosen ids
+            history.push({
+              label,
+              undo: async () => {
+                setCues((prev) => prev.filter((c) => !copySet.has(c.id)))
+                await actions.deleteCues(copyIds)
+              },
+              redo: async () => {
+                await actions.restoreCues(copyIds)
+                await refreshCues()
+              },
+            })
+          },
+        })
+      } finally {
+        done?.()
+      }
+    })
+  }, [actions, opt, bulkProgress, collab, refreshCues, rundown.id])
+
+  const handleDuplicateSingle = useCallback((id: string) => { void duplicateIds([id], true) }, [duplicateIds])
 
   // --- Single-cue handlers (passed to rows) ---
   const handleDeleteCue = useCallback((id: string) => {
     const snap = cuesRef.current.find((c) => c.id === id)
-    setCues((prev) => prev.filter((c) => c.id !== id))
-    setSelectedIds((prev) => { const n = new Set(prev); n.delete(id); return n })
-    actions.deleteCue(id).then((r) => {
-      if (r.error) { toast.error(r.error); refreshCues() }
+    if (!snap) return
+    void opt.run({
+      label: 'Delete cue',
+      apply: () => {
+        setCues((prev) => prev.filter((c) => c.id !== id))
+        setSelectedIds((prev) => { const n = new Set(prev); n.delete(id); return n })
+      },
+      rollback: () => setCues((prev) => (prev.some((c) => c.id === id) ? prev : [...prev, snap])),
+      commit: () => actions.deleteCue(id),
     })
-    if (snap) {
-      history.push({
-        label: `Delete "${stripHtml(snap.title) || 'Untitled cue'}"`,
-        undo: async () => {
-          await actions.restoreCue(id)
-          await refreshCues()
-        },
-        redo: async () => {
-          setCues((prev) => prev.filter((c) => c.id !== id))
-          await actions.deleteCue(id)
-        },
-      })
-    }
-  }, [rundown.id, refreshCues, history.push])
+    history.push({
+      label: `Delete "${stripHtml(snap.title) || 'Untitled cue'}"`,
+      undo: async () => {
+        await actions.restoreCue(id)
+        await refreshCues()
+      },
+      redo: async () => {
+        setCues((prev) => prev.filter((c) => c.id !== id))
+        await actions.deleteCue(id)
+      },
+    })
+  }, [actions, opt, refreshCues, history.push])
   // --- Hide / unhide ---
   // The running cue (or a group containing it) can't be hidden.
   const activeCueIdRef = useRef<string | null>(null)
@@ -1093,11 +1143,15 @@ export function RundownEditor({
       if (reason) { toast.error(reason); return }
     }
     const set = new Set(ids)
-    setCues((prev) => prev.map((c) => (set.has(c.id) ? { ...c, hidden } : c)))
-    const r = await trackSave(actions.setCuesHidden(ids, hidden))
-    if (r?.error) { toast.error(r.error); await refreshCues(); return }
-    notifyHidden(ids, hidden)
-  }, [actions, trackSave, refreshCues, notifyHidden, hideBlockedReason])
+    const before = new Map(cuesRef.current.filter((c) => set.has(c.id)).map((c) => [c.id, !!c.hidden]))
+    await opt.run({
+      label: hidden ? 'Hide' : 'Unhide',
+      apply: () => setCues((prev) => prev.map((c) => (set.has(c.id) ? { ...c, hidden } : c))),
+      rollback: () => setCues((prev) => prev.map((c) => (before.has(c.id) ? { ...c, hidden: before.get(c.id)! } : c))),
+      commit: () => actions.setCuesHidden(ids, hidden),
+      onSuccess: () => notifyHidden(ids, hidden),
+    })
+  }, [actions, opt, notifyHidden, hideBlockedReason])
 
   /** Hide or unhide cues/groups (undoable). Only cues whose own flag changes
    *  are touched, so undo restores exactly the previous state. */
@@ -1233,10 +1287,8 @@ export function RundownEditor({
     setCues((prev) =>
       prev.map((c) => (nextScriptsByCue.has(c.id) ? { ...c, scripts: nextScriptsByCue.get(c.id)! } : c))
     )
-    await Promise.all(
-      affected.map((c) => actions.updateCue(c.id, { scripts: nextScriptsByCue.get(c.id)! }))
-    )
-  }, [rundown.id])
+    await actions.updateCues(affected.map((c) => ({ id: c.id, updates: { scripts: nextScriptsByCue.get(c.id)! } })))
+  }, [actions])
 
   // --- Batch handlers ---
   const handleSelectAll = useCallback(() => setSelectedIds(new Set(selectableIds)), [selectableIds])
@@ -1245,14 +1297,22 @@ export function RundownEditor({
   const handleBatchDelete = useCallback(async () => {
     const ids = [...selectedIds]
     if (ids.length === 0) return
-    setCues((prev) => prev.filter((c) => !selectedIds.has(c.id)))
-    setSelectedIds(new Set())
-    const r = await actions.deleteCues(ids)
-    if (r.error) { toast.error(r.error); refreshCues(); return }
+    const idSet = new Set(ids)
+    const snaps = cuesRef.current.filter((c) => idSet.has(c.id))
+    const r = await opt.run({
+      label: `Delete ${ids.length} cue${ids.length > 1 ? 's' : ''}`,
+      apply: () => {
+        setCues((prev) => prev.filter((c) => !idSet.has(c.id)))
+        setSelectedIds(new Set())
+      },
+      rollback: () => setCues((prev) => [...prev, ...snaps.filter((s) => !prev.some((c) => c.id === s.id))]),
+      commit: () => actions.deleteCues(ids),
+    })
+    if (!r) return
     history.push({
       label: `Delete ${ids.length} cue${ids.length > 1 ? 's' : ''}`,
       undo: async () => {
-        await Promise.all(ids.map((id) => actions.restoreCue(id)))
+        await actions.restoreCues(ids)
         await refreshCues()
       },
       redo: async () => {
@@ -1260,15 +1320,19 @@ export function RundownEditor({
         await actions.deleteCues(ids)
       },
     })
-  }, [selectedIds, rundown.id, refreshCues, history.push])
+  }, [selectedIds, actions, opt, refreshCues, history.push])
 
   const handleBatchBackground = useCallback(async (color: string | null) => {
     const ids = [...selectedIds]
     if (ids.length === 0) return
-    setCues((prev) => prev.map((c) => (selectedIds.has(c.id) ? { ...c, background_color: color } : c)))
-    const r = await trackSave(actions.setCuesBackground(ids, color))
-    if (r.error) toast.error(r.error)
-  }, [selectedIds, rundown.id, trackSave])
+    const before = new Map(cuesRef.current.filter((c) => selectedIds.has(c.id)).map((c) => [c.id, c.background_color]))
+    await opt.run({
+      label: 'Set background',
+      apply: () => setCues((prev) => prev.map((c) => (before.has(c.id) ? { ...c, background_color: color } : c))),
+      rollback: () => setCues((prev) => prev.map((c) => (before.has(c.id) ? { ...c, background_color: before.get(c.id) ?? null } : c))),
+      commit: () => actions.setCuesBackground(ids, color),
+    })
+  }, [selectedIds, actions, opt])
 
   // --- Bulk field edit (#71.3): set a column/duration/not-final value on every
   // selected leaf cue at once. Heading rows are never touched. Each op is a
@@ -1290,17 +1354,20 @@ export function RundownEditor({
     const before = targets.map((c) => ({ id: c.id, val: cellsRef.current[`${c.id}:${colId}`] ?? '' }))
     const applyValue = (v: string, forIds: string[]) =>
       setCells((m) => { const n = { ...m }; for (const id of forIds) n[`${id}:${colId}`] = v; return n })
-    applyValue(value, targets.map((t) => t.id))
-    await Promise.all(targets.map((t) => trackSave(actions.upsertCell(t.id, colId, value))))
+    const ids = targets.map((t) => t.id)
+    const restoreBefore = () => setCells((m) => { const n = { ...m }; for (const b of before) n[`${b.id}:${colId}`] = b.val; return n })
+    const writeValue = () => actions.upsertCells(ids.map((id) => ({ cue_id: id, column_id: colId, content: value })))
+    const r = await opt.run({ label: `Set ${col?.name ?? 'field'}`, apply: () => applyValue(value, ids), rollback: restoreBefore, commit: writeValue })
+    if (!r) return
     history.push({
       label: `Set ${col?.name ?? 'field'} on ${targets.length} cues`,
       undo: async () => {
-        setCells((m) => { const n = { ...m }; for (const b of before) n[`${b.id}:${colId}`] = b.val; return n })
-        await Promise.all(before.map((b) => actions.upsertCell(b.id, colId, b.val)))
+        restoreBefore()
+        await actions.upsertCells(before.map((b) => ({ cue_id: b.id, column_id: colId, content: b.val })))
       },
       redo: async () => {
-        applyValue(value, targets.map((t) => t.id))
-        await Promise.all(targets.map((t) => actions.upsertCell(t.id, colId, value)))
+        applyValue(value, ids)
+        await writeValue()
       },
     })
     undoToast(`Updated ${col?.name ?? 'field'} on ${targets.length} cue${targets.length > 1 ? 's' : ''}`)
@@ -1310,18 +1377,18 @@ export function RundownEditor({
     const targets = cuesRef.current.filter((c) => selectedIds.has(c.id) && c.cue_type !== 'heading')
     if (targets.length === 0) return
     const before = targets.map((c) => ({ id: c.id, duration_ms: c.duration_ms, duration_mode: c.duration_mode }))
-    setCues((prev) => prev.map((c) => (selectedIds.has(c.id) && c.cue_type !== 'heading' ? { ...c, duration_ms: ms, duration_mode: 'manual' as const } : c)))
-    await Promise.all(targets.map((t) => trackSave(actions.updateCue(t.id, { duration_ms: ms, duration_mode: 'manual' }))))
+    const applyNew = () => setCues((prev) => prev.map((c) => (before.some((b) => b.id === c.id) ? { ...c, duration_ms: ms, duration_mode: 'manual' as const } : c)))
+    const restoreBefore = () => setCues((prev) => prev.map((c) => { const b = before.find((x) => x.id === c.id); return b ? { ...c, duration_ms: b.duration_ms, duration_mode: b.duration_mode } : c }))
+    const writeNew = () => actions.updateCues(targets.map((t) => ({ id: t.id, updates: { duration_ms: ms, duration_mode: 'manual' as const } })))
+    const r = await opt.run({ label: 'Set duration', apply: applyNew, rollback: restoreBefore, commit: writeNew })
+    if (!r) return
     history.push({
       label: `Set duration on ${targets.length} cues`,
       undo: async () => {
-        setCues((prev) => prev.map((c) => { const b = before.find((x) => x.id === c.id); return b ? { ...c, duration_ms: b.duration_ms, duration_mode: b.duration_mode } : c }))
-        await Promise.all(before.map((b) => actions.updateCue(b.id, { duration_ms: b.duration_ms, duration_mode: b.duration_mode })))
+        restoreBefore()
+        await actions.updateCues(before.map((b) => ({ id: b.id, updates: { duration_ms: b.duration_ms, duration_mode: b.duration_mode } })))
       },
-      redo: async () => {
-        setCues((prev) => prev.map((c) => (before.some((b) => b.id === c.id) ? { ...c, duration_ms: ms, duration_mode: 'manual' as const } : c)))
-        await Promise.all(targets.map((t) => actions.updateCue(t.id, { duration_ms: ms, duration_mode: 'manual' })))
-      },
+      redo: async () => { applyNew(); await writeNew() },
     })
     undoToast(`Set duration on ${targets.length} cue${targets.length > 1 ? 's' : ''}`)
   }, [selectedIds, actions, trackSave, history, undoToast])
@@ -1330,18 +1397,18 @@ export function RundownEditor({
     const targets = cuesRef.current.filter((c) => selectedIds.has(c.id) && c.cue_type !== 'heading')
     if (targets.length === 0) return
     const before = targets.map((c) => ({ id: c.id, not_final: c.not_final }))
-    setCues((prev) => prev.map((c) => (selectedIds.has(c.id) && c.cue_type !== 'heading' ? { ...c, not_final: value } : c)))
-    await Promise.all(targets.map((t) => trackSave(actions.updateCue(t.id, { not_final: value }))))
+    const applyNew = () => setCues((prev) => prev.map((c) => (before.some((b) => b.id === c.id) ? { ...c, not_final: value } : c)))
+    const restoreBefore = () => setCues((prev) => prev.map((c) => { const b = before.find((x) => x.id === c.id); return b ? { ...c, not_final: b.not_final } : c }))
+    const writeNew = () => actions.updateCues(targets.map((t) => ({ id: t.id, updates: { not_final: value } })))
+    const r = await opt.run({ label: 'Set not-final', apply: applyNew, rollback: restoreBefore, commit: writeNew })
+    if (!r) return
     history.push({
       label: `${value ? 'Flag' : 'Clear'} not-final on ${targets.length} cues`,
       undo: async () => {
-        setCues((prev) => prev.map((c) => { const b = before.find((x) => x.id === c.id); return b ? { ...c, not_final: b.not_final } : c }))
-        await Promise.all(before.map((b) => actions.updateCue(b.id, { not_final: b.not_final })))
+        restoreBefore()
+        await actions.updateCues(before.map((b) => ({ id: b.id, updates: { not_final: b.not_final } })))
       },
-      redo: async () => {
-        setCues((prev) => prev.map((c) => (before.some((b) => b.id === c.id) ? { ...c, not_final: value } : c)))
-        await Promise.all(targets.map((t) => actions.updateCue(t.id, { not_final: value })))
-      },
+      redo: async () => { applyNew(); await writeNew() },
     })
     undoToast(`${value ? 'Marked' : 'Cleared'} not-final on ${targets.length} cue${targets.length > 1 ? 's' : ''}`)
   }, [selectedIds, actions, trackSave, history, undoToast])
@@ -1358,47 +1425,95 @@ export function RundownEditor({
   const handleDuplicate = useCallback(async () => {
     const ids = [...selectedIds]
     if (ids.length === 0) return
-    setBatchDuplicating(true)
-    try {
-      const r = await actions.duplicateCues(ids)
-      if (r.error) return toast.error(r.error)
-      await refreshCues()
-      setSelectedIds(new Set())
-    } finally {
-      setBatchDuplicating(false)
-    }
-  }, [selectedIds, rundown.id, refreshCues])
+    setSelectedIds(new Set())
+    await duplicateIds(ids, false)
+  }, [selectedIds, duplicateIds])
+
+  /** Snapshot of the rows an action may touch, to put them back on failure. */
+  const snapshotRows = (pred: (c: Cue) => boolean) => new Map(cuesRef.current.filter(pred).map((c) => [c.id, c]))
+  const restoreRows = (snap: Map<string, Cue>, removeIds: Set<string> = new Set()) =>
+    setCues((prev) => {
+      const out = prev.filter((c) => !removeIds.has(c.id)).map((c) => snap.get(c.id) ?? c)
+      for (const [id, c] of snap) if (!out.some((x) => x.id === id)) out.push(c)
+      return out
+    })
 
   const handleGroup = useCallback(async () => {
     const ids = [...selectedIds]
     if (ids.length === 0) return
-    const r = await actions.groupCues(ids)
-    if (r.error) return toast.error(r.error)
-    await refreshCues()
-    setSelectedIds(new Set())
-  }, [selectedIds, rundown.id, refreshCues])
+    await opt.lock.run('group', async () => {
+      const all = [...cuesRef.current].sort((a, b) => a.position - b.position)
+      const selected = new Set(ids)
+      const selectedInOrder = all.filter((c) => selected.has(c.id)).map((c) => c.id)
+      if (selectedInOrder.length === 0) return
+      const headingId = newId()
+      // Same layout the server always produced: the new heading and the
+      // selection (in order) at the first selected row, the rest after.
+      const firstSelIdx = all.findIndex((c) => selected.has(c.id))
+      const order: string[] = []
+      all.forEach((c, i) => {
+        if (i === firstSelIdx) order.push(headingId, ...selectedInOrder)
+        if (!selected.has(c.id)) order.push(c.id)
+      })
+      const pm = new Map(order.map((oid, i) => [oid, i]))
+      const snap = snapshotRows(() => true)
+      await opt.run({
+        label: 'Group',
+        pendingIds: [headingId],
+        apply: () => {
+          setCues((prev) => [
+            ...prev.filter((c) => c.id !== headingId).map((c) => ({ ...c, position: pm.get(c.id) ?? c.position, group_id: selected.has(c.id) ? headingId : c.group_id })),
+            { ...blankRow(headingId, 'heading', pm.get(headingId)!), title: 'New group' },
+          ])
+          setSelectedIds(new Set())
+        },
+        rollback: () => restoreRows(snap, new Set([headingId])),
+        commit: () => actions.groupWithId(headingId, ids, order),
+        onSuccess: (r) => { if (r.refetch) void refreshCues() },
+      })
+    })
+  }, [selectedIds, actions, opt, refreshCues])
+
+  /** Ungroup: selected members leave their group; a selected heading is removed
+   *  and its children become ungrouped (the server deletes the heading row). */
+  const ungroupIds = useCallback(async (ids: string[]) => {
+    const sel = cuesRef.current.filter((c) => ids.includes(c.id))
+    const headingIds = new Set(sel.filter((c) => c.cue_type === 'heading').map((c) => c.id))
+    const memberIds = new Set(sel.filter((c) => c.cue_type !== 'heading').map((c) => c.id))
+    const snap = snapshotRows((c) => headingIds.has(c.id) || memberIds.has(c.id) || (!!c.group_id && headingIds.has(c.group_id)))
+    await opt.run({
+      label: 'Ungroup',
+      apply: () => {
+        setCues((prev) => prev
+          .filter((c) => !headingIds.has(c.id))
+          .map((c) => (memberIds.has(c.id) || (c.group_id && headingIds.has(c.group_id)) ? { ...c, group_id: null } : c)))
+        setSelectedIds(new Set())
+      },
+      rollback: () => restoreRows(snap),
+      commit: () => actions.ungroupCues(ids),
+    })
+  }, [actions, opt])
 
   const handleUngroup = useCallback(async () => {
     const ids = [...selectedIds]
     if (ids.length === 0) return
-    const r = await actions.ungroupCues(ids)
-    if (r.error) return toast.error(r.error)
-    await refreshCues()
-    setSelectedIds(new Set())
-  }, [selectedIds, rundown.id, refreshCues])
+    await ungroupIds(ids)
+  }, [selectedIds, ungroupIds])
 
   const handleUngroupOne = useCallback(async (headingId: string) => {
-    const r = await actions.ungroupCues([headingId])
-    if (r.error) return toast.error(r.error)
-    await refreshCues()
-  }, [rundown.id, refreshCues])
+    await ungroupIds([headingId])
+  }, [ungroupIds])
 
   const handleDeleteGroup = useCallback(async (headingId: string) => {
-    setCues((prev) => prev.filter((c) => c.id !== headingId))
-    const r = await actions.deleteCues([headingId])
-    if (r.error) { toast.error(r.error) }
-    await refreshCues()
-  }, [rundown.id, refreshCues])
+    const snap = snapshotRows((c) => c.id === headingId)
+    const r = await opt.run({
+      label: 'Delete group',
+      apply: () => setCues((prev) => prev.filter((c) => c.id !== headingId)),
+      rollback: () => restoreRows(snap),
+      commit: () => actions.deleteCues([headingId]),
+    })
+    if (r) await refreshCues()
+  }, [actions, opt, refreshCues])
 
   const handleMove = useCallback(async (target: 'top' | 'bottom' | number) => {
     const order = layout.docOrder.map((c) => c.id)
@@ -1409,10 +1524,14 @@ export function RundownEditor({
       target === 'top' ? 0 : target === 'bottom' ? rest.length : Math.max(0, Math.min(rest.length, target))
     const newOrder = [...rest.slice(0, idx), ...sel, ...rest.slice(idx)]
     const pm = new Map(newOrder.map((id, i) => [id, i]))
-    setCues((prev) => prev.map((c) => ({ ...c, position: pm.get(c.id) ?? c.position })))
-    const r = await actions.reorderCues(newOrder)
-    if (r.error) { toast.error(r.error); refreshCues() }
-  }, [layout, selectedIds, rundown.id, refreshCues])
+    const oldPos = new Map(cuesRef.current.map((c) => [c.id, c.position]))
+    await opt.run({
+      label: 'Move',
+      apply: () => setCues((prev) => prev.map((c) => ({ ...c, position: pm.get(c.id) ?? c.position }))),
+      rollback: () => setCues((prev) => prev.map((c) => ({ ...c, position: oldPos.get(c.id) ?? c.position }))),
+      commit: () => actions.moveCues(newOrder),
+    })
+  }, [layout, selectedIds, actions, opt])
 
   // --- Drag reorder (group-aware) ---
   const visibleOrderIds = useCallback(() => {
@@ -1579,7 +1698,9 @@ export function RundownEditor({
     const toHtml = (s: string) => (s.trim() ? `<p>${escHtml(s)}</p>` : '')
     const asHtml = (e: ClipEntry) => (e.kind === 'title' || e.kind === 'note' || e.kind === 'richtext' ? e.raw : toHtml(e.plain))
     const before: { kind: 'title' | 'note' | 'cell'; cueId: string; colId?: string; val: string }[] = []
-    const writes: Promise<unknown>[] = []
+    const titleWrites: { id: string; updates: { title: string } }[] = []
+    const cellWrites: { cue_id: string; column_id: string; content: string }[] = []
+    const noteWrites: { cueId: string; html: string }[] = []
     let filled = 0
 
     const writeCell = (cueId: string, colId: string, entry: ClipEntry) => {
@@ -1589,12 +1710,12 @@ export function RundownEditor({
         const html = asHtml(entry)
         before.push({ kind: 'title', cueId, val: cue.title ?? '' })
         handleUpdateCue(cueId, { title: html })
-        writes.push(trackSave(actions.updateCue(cueId, { title: html })))
+        titleWrites.push({ id: cueId, updates: { title: html } })
       } else if (colId === PRIVATE_NOTES_ID) {
         const html = asHtml(entry)
         before.push({ kind: 'note', cueId, val: privateNotesRef.current[cueId] ?? '' })
         handlePrivateNoteChange(cueId, html)
-        actions.upsertPrivateNote(cueId, html)
+        noteWrites.push({ cueId, html })
       } else {
         const col = columns.find((c) => c.id === colId)
         if (!col) return
@@ -1606,7 +1727,7 @@ export function RundownEditor({
           : asHtml(entry)
         before.push({ kind: 'cell', cueId, colId, val: cellsRef.current[`${cueId}:${colId}`] ?? '' })
         handleCellChange(cueId, colId, stored)
-        writes.push(trackSave(actions.upsertCell(cueId, colId, stored)))
+        cellWrites.push({ cue_id: cueId, column_id: colId, content: stored })
       }
       filled++
     }
@@ -1632,17 +1753,42 @@ export function RundownEditor({
     }
 
     if (filled === 0) { toast.info('Nothing to paste here'); return }
-    await Promise.all(writes)
-    const restore = async () => {
+    // Local values are already in place; restore them if the write fails.
+    const restoreLocal = () => {
       for (const b of before) {
-        if (b.kind === 'title') { handleUpdateCue(b.cueId, { title: b.val }); await actions.updateCue(b.cueId, { title: b.val }) }
-        else if (b.kind === 'note') { handlePrivateNoteChange(b.cueId, b.val); await actions.upsertPrivateNote(b.cueId, b.val) }
-        else { handleCellChange(b.cueId, b.colId!, b.val); await actions.upsertCell(b.cueId, b.colId!, b.val) }
+        if (b.kind === 'title') handleUpdateCue(b.cueId, { title: b.val })
+        else if (b.kind === 'note') handlePrivateNoteChange(b.cueId, b.val)
+        else handleCellChange(b.cueId, b.colId!, b.val)
       }
+    }
+    // One action per kind (not one per cell: the client sends actions one at a time).
+    const ok = await opt.run({
+      label: 'Paste',
+      apply: () => {},
+      rollback: restoreLocal,
+      commit: async () => {
+        const results = await Promise.all([
+          titleWrites.length ? actions.updateCues(titleWrites) : {},
+          cellWrites.length ? actions.upsertCells(cellWrites) : {},
+          ...noteWrites.map((n) => actions.upsertPrivateNote(n.cueId, n.html)),
+        ])
+        return results.find((x) => (x as { error?: string }).error) ?? {}
+      },
+    })
+    if (!ok) return
+    const restore = async () => {
+      restoreLocal()
+      const titles = before.filter((b) => b.kind === 'title').map((b) => ({ id: b.cueId, updates: { title: b.val } }))
+      const cellsBack = before.filter((b) => b.kind === 'cell').map((b) => ({ cue_id: b.cueId, column_id: b.colId!, content: b.val }))
+      await Promise.all([
+        titles.length ? actions.updateCues(titles) : null,
+        cellsBack.length ? actions.upsertCells(cellsBack) : null,
+        ...before.filter((b) => b.kind === 'note').map((b) => actions.upsertPrivateNote(b.cueId, b.val)),
+      ])
     }
     history.push({ label: `Paste ${filled} cells`, undo: restore, redo: async () => { await handlePasteCells(target, clip) } })
     undoToast(`Pasted ${filled} cell${filled > 1 ? 's' : ''}`)
-  }, [cellClipboard, collab, renderableIds, columnAxis, columns, actions, trackSave, history, undoToast, handleUpdateCue, handleCellChange, handlePrivateNoteChange])
+  }, [cellClipboard, collab, renderableIds, columnAxis, columns, actions, opt, history, undoToast, handleUpdateCue, handleCellChange, handlePrivateNoteChange])
 
   // Field-value autocomplete + smart title suggestions (#71.1 / #71.6).
   const { getSuggestions: getFieldSuggestions } = useFieldSuggestions({
@@ -1772,7 +1918,8 @@ export function RundownEditor({
       return plain.replace(new RegExp(escReg(fr.find), fr.matchCase ? 'g' : 'gi'), fr.replace)
     }
     const before: { cueId: string; field: string; val: string }[] = []
-    const writes: Promise<unknown>[] = []
+    const titleWrites: { id: string; updates: { title: string } }[] = []
+    const cellWrites: { cue_id: string; column_id: string; content: string }[] = []
     for (const t of targets) {
       if (t.field === 'title') {
         const cue = cuesRef.current.find((c) => c.id === t.cueId)
@@ -1782,7 +1929,7 @@ export function RundownEditor({
         if (next === plain) continue
         before.push({ cueId: t.cueId, field: 'title', val: cue.title ?? '' })
         handleUpdateCue(t.cueId, { title: toHtml(next) })
-        writes.push(trackSave(actions.updateCue(t.cueId, { title: toHtml(next) })))
+        titleWrites.push({ id: t.cueId, updates: { title: toHtml(next) } })
       } else {
         const raw = cellsRef.current[`${t.cueId}:${t.field}`] ?? ''
         const plain = stripHtml(raw)
@@ -1790,23 +1937,41 @@ export function RundownEditor({
         if (next === plain) continue
         before.push({ cueId: t.cueId, field: t.field, val: raw })
         handleCellChange(t.cueId, t.field, toHtml(next))
-        writes.push(trackSave(actions.upsertCell(t.cueId, t.field, toHtml(next))))
+        cellWrites.push({ cue_id: t.cueId, column_id: t.field, content: toHtml(next) })
       }
     }
     if (before.length === 0) return
-    await Promise.all(writes)
+    const restoreLocal = () => {
+      for (const b of before) {
+        if (b.field === 'title') handleUpdateCue(b.cueId, { title: b.val })
+        else handleCellChange(b.cueId, b.field, b.val)
+      }
+    }
+    const ok = await opt.run({
+      label: 'Replace',
+      apply: () => {},
+      rollback: restoreLocal,
+      commit: async () => {
+        const results = await Promise.all([
+          titleWrites.length ? actions.updateCues(titleWrites) : {},
+          cellWrites.length ? actions.upsertCells(cellWrites) : {},
+        ])
+        return results.find((x) => (x as { error?: string }).error) ?? {}
+      },
+    })
+    if (!ok) return
     history.push({
       label: `Replace "${fr.find}"`,
       undo: async () => {
-        for (const b of before) {
-          if (b.field === 'title') { handleUpdateCue(b.cueId, { title: b.val }); await actions.updateCue(b.cueId, { title: b.val }) }
-          else { handleCellChange(b.cueId, b.field, b.val); await actions.upsertCell(b.cueId, b.field, b.val) }
-        }
+        restoreLocal()
+        const titles = before.filter((b) => b.field === 'title').map((b) => ({ id: b.cueId, updates: { title: b.val } }))
+        const cellsBack = before.filter((b) => b.field !== 'title').map((b) => ({ cue_id: b.cueId, column_id: b.field, content: b.val }))
+        await Promise.all([titles.length ? actions.updateCues(titles) : null, cellsBack.length ? actions.upsertCells(cellsBack) : null])
       },
       redo: async () => { await frApply(targets) },
     })
     undoToast(`Replaced ${before.length} field${before.length > 1 ? 's' : ''}`)
-  }, [fr, frMatchesText, actions, trackSave, history, undoToast, handleUpdateCue, handleCellChange])
+  }, [fr, frMatchesText, actions, opt, history, undoToast, handleUpdateCue, handleCellChange])
 
   const frReplaceOne = useCallback(async () => {
     const t = frTargets[frTargets.length ? frIndex % frTargets.length : 0]
@@ -1868,11 +2033,12 @@ export function RundownEditor({
       return { ...c, position: pm.get(c.id) ?? c.position }
     }))
 
-    const r = await trackSave(actions.reorderCues(fullOrder))
-    if (r.error) { toast.error(r.error); setCues(snapshot); return }
-
-    if (groupChanged && draggedCue) {
-      await actions.updateCue(draggedCue.id, { group_id: newGroupId })
+    const groupChange = groupChanged && draggedCue ? { id: draggedCue.id, group_id: newGroupId } : undefined
+    const r = await actions.moveCues(fullOrder, groupChange)
+    if (r.error) {
+      setCues(snapshot)
+      reportActionError(`Reorder failed: ${r.error}`)
+      return
     }
 
     history.push({
@@ -1883,16 +2049,14 @@ export function RundownEditor({
           if (c.id === active.id) return { ...c, position: pm2.get(c.id) ?? c.position, group_id: oldGroupId }
           return { ...c, position: pm2.get(c.id) ?? c.position }
         }))
-        await actions.reorderCues(oldFullOrder)
-        if (groupChanged && draggedCue) await actions.updateCue(draggedCue.id, { group_id: oldGroupId })
+        await actions.moveCues(oldFullOrder, groupChanged && draggedCue ? { id: draggedCue.id, group_id: oldGroupId } : undefined)
       },
       redo: async () => {
         setCues((cs) => cs.map((c) => {
           if (c.id === active.id) return { ...c, position: pm.get(c.id) ?? c.position, group_id: newGroupId }
           return { ...c, position: pm.get(c.id) ?? c.position }
         }))
-        await actions.reorderCues(fullOrder)
-        if (groupChanged && draggedCue) await actions.updateCue(draggedCue.id, { group_id: newGroupId })
+        await actions.moveCues(fullOrder, groupChange)
       },
     })
   }
@@ -1964,7 +2128,7 @@ export function RundownEditor({
         onAddAbove={(id) => handleAddCueAt(id, 'above')}
         onAddBelow={(id) => handleAddCueAt(id, 'below')}
         onDuplicate={handleDuplicateSingle}
-        duplicating={duplicatingIds.has(cue.id)}
+        pending={opt.pendingIds.has(cue.id)}
         focusedColId={gridNav.focusedCell?.cueId === cue.id ? gridNav.focusedCell.colId : null}
         onCellFocus={gridNav.focusCell}
         onRemoveFromGroup={handleRemoveFromGroup}
@@ -2129,7 +2293,7 @@ export function RundownEditor({
                 columns={columns}
                 onSelectAll={handleSelectAll}
                 onDuplicate={handleDuplicate}
-                duplicating={batchDuplicating}
+                duplicating={opt.lock.held.has('duplicate')}
                 onGroup={handleGroup}
                 onUngroup={handleUngroup}
                 onMove={handleMove}
@@ -2274,6 +2438,7 @@ export function RundownEditor({
                             dimmed={allChildrenHidden}
                             onHide={handleHideOne}
                             hideDisabledReason={hideBlockedReason([item.heading.id])}
+                            pending={opt.pendingIds.has(item.heading.id)}
                           />
                         )}
                         {(!headingVisible || !collapsed) &&

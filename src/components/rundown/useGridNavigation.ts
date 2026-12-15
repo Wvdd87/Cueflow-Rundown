@@ -332,11 +332,13 @@ export function useGridNavigation({
       if (!editing) {
         if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && focusedCell) {
           e.preventDefault()
+          if (e.repeat) return // a held key must not add a cue per repeat
           onAddCueBelow(focusedCell.cueId)
           return
         }
         if ((e.key === 'd' || e.key === 'D') && (e.metaKey || e.ctrlKey) && focusedCell) {
           e.preventDefault()
+          if (e.repeat) return
           onRepeatLastValue?.(focusedCell)
           return
         }
@@ -391,7 +393,7 @@ export function useGridNavigation({
         e.preventDefault()
         confirmEditing()
         const atBottom = moveVertical(1)
-        if (atBottom) onAddCueAtEnd()
+        if (atBottom && !e.repeat) onAddCueAtEnd()
       }
     }
     document.addEventListener('keydown', onKeyDown)

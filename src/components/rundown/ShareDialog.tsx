@@ -1,7 +1,7 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
-import { Link2, Copy, Check, Trash2, Globe, Plus, Loader2, Share2, ScrollText } from 'lucide-react'
+import { useState, useEffect, useCallback, useRef } from 'react'
+import { Link2, Copy, Check, Trash2, Globe, Plus, Share2, ScrollText } from 'lucide-react'
 import {
   Dialog,
   DialogContent,
@@ -13,6 +13,7 @@ import { listShares, createShare, updateShare, revokeShare } from '@/app/actions
 import { CollabLinksSection } from './CollabLinksSection'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
+import { ActionButton, Spinner } from '@/components/feedback/feedback'
 import { Switch } from '@/components/ui/switch'
 import type { Column, RundownShare } from '@/lib/supabase/types'
 
@@ -27,6 +28,7 @@ export function ShareDialog({ rundownId, columns, open, onOpenChange }: ShareDia
   const [shares, setShares] = useState<RundownShare[]>([])
   const [loading, setLoading] = useState(false)
   const [creating, setCreating] = useState(false)
+  const creatingRef = useRef(false)
   const [newLabel, setNewLabel] = useState('')
   const [copiedId, setCopiedId] = useState<string | null>(null)
 
@@ -41,6 +43,8 @@ export function ShareDialog({ rundownId, columns, open, onOpenChange }: ShareDia
   }, [open, rundownId])
 
   const handleCreate = useCallback(async () => {
+    if (creatingRef.current) return // Enter repeat / double click
+    creatingRef.current = true
     setCreating(true)
     try {
       const r = await createShare(rundownId, newLabel, null) // null = all columns
@@ -51,6 +55,7 @@ export function ShareDialog({ rundownId, columns, open, onOpenChange }: ShareDia
         toast.success('Link ready')
       }
     } finally {
+      creatingRef.current = false
       setCreating(false)
     }
   }, [rundownId, newLabel])
@@ -126,7 +131,7 @@ export function ShareDialog({ rundownId, columns, open, onOpenChange }: ShareDia
           <div className="space-y-3 max-h-72 overflow-y-auto">
             {loading && (
               <div className="flex items-center gap-2 text-sm text-[#7c7e8a]">
-                <Loader2 className="w-4 h-4 animate-spin" /> Loading links…
+                <Spinner className="w-4 h-4" /> Loading links…
               </div>
             )}
             {shares.length === 0 && !loading && (
@@ -220,15 +225,17 @@ export function ShareDialog({ rundownId, columns, open, onOpenChange }: ShareDia
               disabled={creating}
               className={cn(FIELD, creating && 'opacity-60')}
             />
-            <button
+            <ActionButton
               data-testid="create-share"
               onClick={handleCreate}
-              disabled={creating}
-              className={cn(BTN_PRIMARY, 'shrink-0', creating && 'opacity-70 pointer-events-none')}
+              pending={creating}
+              pendingLabel="Generating link…"
+              icon={<Plus className="w-4 h-4" />}
+              spinnerClassName="w-4 h-4"
+              className={cn(BTN_PRIMARY, 'shrink-0')}
             >
-              {creating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
-              {creating ? 'Generating link…' : 'Create link'}
-            </button>
+              Create link
+            </ActionButton>
           </div>
           </div>
 

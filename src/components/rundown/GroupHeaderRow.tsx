@@ -24,6 +24,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { formatMsToTimeDisplay } from '@/lib/timing'
 import { inlineHtml } from '@/lib/utils'
+import { Spinner, useDelayedPending } from '@/components/feedback/feedback'
 import { CF, CUE_COLORS, textOn, BAND_CONTENT_STYLE } from './layout'
 import type { Cue } from '@/lib/supabase/types'
 import type { TimeDisplay } from '@/lib/timing'
@@ -59,6 +60,8 @@ interface GroupHeaderRowProps {
   ruleResult?: RuleRowResult
   /** Every child cue is hidden: render dimmed, without timing. */
   dimmed?: boolean
+  /** Own optimistic change not yet confirmed (see CueRow). */
+  pending?: boolean
   /** Hide the group/heading (a group hides with all its cues). */
   onHide?: (id: string) => void
   hideDisabledReason?: string | null
@@ -87,6 +90,7 @@ export function GroupHeaderRow({
   onCellFocus,
   ruleResult,
   dimmed = false,
+  pending = false,
   onHide,
   hideDisabledReason = null,
 }: GroupHeaderRowProps) {
@@ -103,7 +107,7 @@ export function GroupHeaderRow({
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,
-    opacity: isDragging ? 0.5 : dimmed ? 0.45 : 1,
+    opacity: isDragging ? 0.5 : dimmed ? 0.45 : pending ? 0.6 : 1,
     width: rowWidth,
     minHeight: CF.minRowH,
     marginTop: isGroup ? 0 : 30,
@@ -138,12 +142,15 @@ export function GroupHeaderRow({
     ? 'rgba(240,168,56,0.4)'
     : effectiveBg ? 'transparent' : '#26262e'
 
+  const showPending = useDelayedPending(pending)
   return (
     <div
       ref={setNodeRef}
       style={style}
-      className="flex items-stretch"
+      className="flex items-stretch relative"
       data-cue-id={heading.id}
+      data-pending={pending ? 'true' : undefined}
+      aria-busy={pending || undefined}
       onMouseDownCapture={(e) => {
         if (e.shiftKey && !(e.target as HTMLElement).closest?.('[contenteditable="true"]')) e.preventDefault()
       }}
@@ -159,6 +166,7 @@ export function GroupHeaderRow({
         setTimeout(() => onCellFocus?.(heading.id, 'title'), 0)
       }}
     >
+      {showPending && <Spinner className="absolute left-1 top-1 w-2.5 h-2.5 text-[#9ba0ab] z-10" />}
       {/* Control gutter */}
       <div
         className="shrink-0 relative flex items-center justify-center group/col1"

@@ -69,6 +69,8 @@ import {
 import { toast } from 'sonner'
 import type { Column } from '@/lib/supabase/types'
 import { cn } from '@/lib/utils'
+import { runOptimistic } from '@/lib/actionFeedback'
+import { ActionButton, reportActionError } from '@/components/feedback/feedback'
 
 const LABEL = 'font-cond text-[9px] font-bold uppercase tracking-[0.18em] text-[#7c7e8a]'
 const MIN_COL_WIDTH = CF.minColWidth
@@ -156,7 +158,7 @@ export function ColumnHeaders({
 
   async function handleAddColumn() {
     const name = addName.trim()
-    if (!name) return
+    if (!name || saving) return // ignore Enter repeats / double clicks while adding
     setSaving(true)
     const maxPos = columns.reduce((m, c) => Math.max(m, c.position), -1)
     const { options, optionColors } =
@@ -174,19 +176,32 @@ export function ColumnHeaders({
     }
   }
 
+  // Rename / delete are optimistic: the header changes at once and is put
+  // back (with Retry) if the save fails.
+  const columnsRef = useRef(columns)
+  columnsRef.current = columns
   async function handleRename(id: string) {
     const name = renameValue.trim()
-    if (!name) { setRenamingId(null); return }
-    const result = await actions.renameColumn(id, name)
-    if (result.error) toast.error(result.error)
-    else onColumnsChange(columns.map((c) => (c.id === id ? { ...c, name } : c)))
     setRenamingId(null)
+    const old = columnsRef.current.find((c) => c.id === id)
+    if (!name || !old || old.name === name) return
+    await runOptimistic({
+      label: 'Rename column',
+      apply: () => onColumnsChange(columnsRef.current.map((c) => (c.id === id ? { ...c, name } : c))),
+      rollback: () => onColumnsChange(columnsRef.current.map((c) => (c.id === id ? { ...c, name: old.name } : c))),
+      commit: () => actions.renameColumn(id, name),
+    }, { markPending: () => {}, reportError: reportActionError })
   }
 
   async function handleDelete(id: string) {
-    const result = await actions.deleteColumn(id)
-    if (result.error) toast.error(result.error)
-    else onColumnsChange(columns.filter((c) => c.id !== id))
+    const old = columnsRef.current.find((c) => c.id === id)
+    if (!old) return
+    await runOptimistic({
+      label: 'Delete column',
+      apply: () => onColumnsChange(columnsRef.current.filter((c) => c.id !== id)),
+      rollback: () => onColumnsChange(columnsRef.current.some((c) => c.id === id) ? columnsRef.current : [...columnsRef.current, old].sort((a, b) => a.position - b.position)),
+      commit: () => actions.deleteColumn(id),
+    }, { markPending: () => {}, reportError: reportActionError })
   }
 
   async function handleSaveOptions() {
@@ -476,9 +491,9 @@ export function ColumnHeaders({
 
             <div className="flex justify-end gap-2 pt-1">
               <button onClick={() => setAddOpen(false)} className={BTN_GHOST}>Cancel</button>
-              <button data-testid="add-column-submit" onClick={handleAddColumn} disabled={saving || !addName.trim()} className={BTN_PRIMARY}>
-                {saving ? 'Adding…' : 'Add column'}
-              </button>
+              <ActionButton data-testid="add-column-submit" onClick={handleAddColumn} pending={saving} pendingLabel="Adding…" disabled={!addName.trim()} className={BTN_PRIMARY}>
+                Add column
+              </ActionButton>
             </div>
           </div>
         </DialogContent>
@@ -497,9 +512,9 @@ export function ColumnHeaders({
             </div>
             <div className="flex justify-end gap-2 pt-1">
               <button onClick={() => setEditCol(null)} className={BTN_GHOST}>Cancel</button>
-              <button onClick={handleSaveOptions} disabled={saving} className={BTN_PRIMARY}>
-                {saving ? 'Saving…' : 'Save options'}
-              </button>
+              <ActionButton onClick={handleSaveOptions} pending={saving} pendingLabel="Saving…" className={BTN_PRIMARY}>
+                Save options
+              </ActionButton>
             </div>
           </div>
         </DialogContent>

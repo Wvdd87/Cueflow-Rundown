@@ -1,9 +1,11 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { ActionButton, reportActionError, useIsLong } from '@/components/feedback/feedback'
+import { timed } from '@/lib/actionFeedback'
 import { Download, EyeOff, FileDown, FileSpreadsheet, ScrollText } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { DIALOG_CONTENT, DIALOG_HEADER, BTN_PRIMARY, FIELD_LABEL } from './dialogStyles'
+import { DIALOG_CONTENT, DIALOG_HEADER, BTN_PRIMARY, BTN_SECONDARY, FIELD_LABEL } from './dialogStyles'
 import { cn } from '@/lib/utils'
 import { Switch } from '@/components/ui/switch'
 
@@ -48,17 +50,52 @@ export function ExportDialog({
   const [prefs, setPrefs] = useState<ExportPrefs>(DEFAULT_PREFS)
   useEffect(() => { if (open) setPrefs(loadPrefs()) }, [open])
 
-  function handleExport() {
+  // The file is generated server-side (a PDF can take a few seconds), so the
+  // button shows "Exporting…" until it is ready, then the dialog closes. After
+  // 3 s a Cancel button appears. PDF still opens in a new tab, CSV downloads.
+  const [exporting, setExporting] = useState(false)
+  const abortRef = useRef<AbortController | null>(null)
+  const long = useIsLong(exporting)
+
+  async function handleExport() {
+    if (abortRef.current) return // already exporting (double click)
     try { window.localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)) } catch {}
     const query = new URLSearchParams()
     if (prefs.includeScripts) query.set('scripts', '1')
     if (prefs.includeHidden) query.set('hidden', '1')
     const qs = query.toString()
     const url = `${baseUrl}/${prefs.format}${qs ? `?${qs}` : ''}`
-    // PDF opens in a new tab (as before); CSV downloads in place.
-    if (prefs.format === 'pdf') window.open(url, '_blank', 'noopener,noreferrer')
-    else window.location.href = url
-    onOpenChange(false)
+    const format = prefs.format
+    // Open the PDF tab inside the click (popup blockers), fill it when ready.
+    const tab = format === 'pdf' ? window.open('', '_blank') : null
+    const ac = new AbortController()
+    abortRef.current = ac
+    setExporting(true)
+    try {
+      const res = await timed(`export ${format}`, () => fetch(url, { signal: ac.signal }))
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const blob = await res.blob()
+      const href = URL.createObjectURL(blob)
+      if (tab) {
+        tab.location.href = href
+      } else {
+        const name = /filename="?([^";]+)"?/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? `rundown.${format}`
+        const a = document.createElement('a')
+        a.href = href
+        a.download = name
+        document.body.appendChild(a)
+        a.click()
+        a.remove()
+      }
+      setTimeout(() => URL.revokeObjectURL(href), 60_000)
+      onOpenChange(false)
+    } catch (err) {
+      tab?.close()
+      if (!ac.signal.aborted) reportActionError(`Export failed: ${err instanceof Error ? err.message : String(err)}`, () => { void handleExport() })
+    } finally {
+      abortRef.current = null
+      setExporting(false)
+    }
   }
 
   return (
@@ -135,9 +172,28 @@ export function ExportDialog({
           </label>
 
           <div className="flex justify-end">
-            <button type="button" data-testid="export-submit" onClick={handleExport} className={BTN_PRIMARY}>
-              <Download className="w-3.5 h-3.5" /> Export {prefs.format.toUpperCase()}
-            </button>
+            {exporting && long && (
+              <span className="mr-auto self-center font-cond text-[10px] font-bold uppercase tracking-[0.1em] text-[#9ba0ab]" role="status">
+                Still generating…
+              </span>
+            )}
+            {exporting && long && (
+              <button type="button" data-testid="export-cancel" onClick={() => abortRef.current?.abort()} className={cn(BTN_SECONDARY, 'mr-2')}>
+                Cancel
+              </button>
+            )}
+            <ActionButton
+              type="button"
+              data-testid="export-submit"
+              onClick={handleExport}
+              pending={exporting}
+              pendingLabel="Exporting…"
+              icon={<Download className="w-3.5 h-3.5" />}
+              spinnerClassName="w-3.5 h-3.5"
+              className={BTN_PRIMARY}
+            >
+              Export {prefs.format.toUpperCase()}
+            </ActionButton>
           </div>
         </div>
       </DialogContent>

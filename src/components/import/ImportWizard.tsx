@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
-import { AlertTriangle, ArrowLeft, Check, Download, FileSpreadsheet, Loader2, Upload } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Check, Download, FileSpreadsheet, Upload } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { Spinner } from '@/components/feedback/feedback'
 import { createClient } from '@/lib/supabase/client'
 import { BTN_PRIMARY, BTN_SECONDARY, FIELD, FIELD_LABEL } from '@/components/rundown/dialogStyles'
 import {
@@ -495,7 +496,7 @@ function FileStep({
         >
           {busy ? (
             <div className="flex flex-col items-center gap-2 text-[#9ba0ab]" role="status">
-              <Loader2 className="w-6 h-6 animate-spin text-[#f0a838]" />
+              <Spinner className="w-6 h-6 text-[#f0a838]" />
               <p className="text-[13px]">Reading file…</p>
             </div>
           ) : (

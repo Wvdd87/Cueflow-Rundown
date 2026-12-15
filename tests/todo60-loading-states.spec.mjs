@@ -83,7 +83,7 @@ try {
   await page.waitForTimeout(200)
   await page.getByText('Awaiting data').click()
   await page.waitForTimeout(50)
-  const statusSpinnerVisible = await page.locator('[data-testid="status-badge"] svg.animate-spin').isVisible().catch(() => false)
+  const statusSpinnerVisible = await page.locator('[data-testid="status-badge"] svg[class*="animate-spin"]').isVisible().catch(() => false)
   log(statusSpinnerVisible ? '  (caught status spinner)' : '  (status save resolved too fast to observe spinner)')
   await page.waitForTimeout(800)
   const statusText = await page.locator('[data-testid="status-badge"]').innerText()

@@ -1,5 +1,7 @@
 'use client'
 
+import { ActionButton } from '@/components/feedback/feedback'
+import { timed } from '@/lib/actionFeedback'
 import { useState, useRef } from 'react'
 import Link from 'next/link'
 import { Plus, Upload } from 'lucide-react'
@@ -39,10 +41,15 @@ export function CreateRundownDialog({
   const [error, setError] = useState<string | null>(null)
   const formRef = useRef<HTMLFormElement>(null)
 
+  // Locked while in flight (a double submit never creates two); the button
+  // stays in its loading state until the result (or the redirect) is there.
+  const inFlight = useRef(false)
   async function handleSubmit(formData: FormData) {
+    if (inFlight.current) return
+    inFlight.current = true
     setLoading(true)
     setError(null)
-    const result = await createRundown(formData)
+    const result = await timed('createRundown', () => createRundown(formData)).finally(() => { inFlight.current = false })
     setLoading(false)
     if (result?.error) {
       setError(result.error)
@@ -136,13 +143,14 @@ export function CreateRundownDialog({
               >
                 Cancel
               </button>
-              <button
+              <ActionButton
                 type="submit"
-                disabled={loading}
-                className="inline-flex items-center px-4 py-2 font-cond text-[11px] font-bold uppercase tracking-[0.1em] bg-[#f0a838] text-[#06060a] border border-[#f0a838] hover:bg-[#ffba50] cursor-pointer disabled:opacity-50"
+                pending={loading}
+                pendingLabel="Creating…"
+                className="inline-flex items-center gap-1.5 px-4 py-2 font-cond text-[11px] font-bold uppercase tracking-[0.1em] bg-[#f0a838] text-[#06060a] border border-[#f0a838] hover:bg-[#ffba50] cursor-pointer disabled:opacity-50"
               >
-                {loading ? 'Creating…' : 'Create'}
-              </button>
+                Create
+              </ActionButton>
             </div>
           </form>
         </DialogContent>

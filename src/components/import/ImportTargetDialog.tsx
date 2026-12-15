@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Loader2 } from 'lucide-react'
+import { ActionButton } from '@/components/feedback/feedback'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
 import { BTN_PRIMARY, BTN_SECONDARY, FIELD, FIELD_LABEL } from '@/components/rundown/dialogStyles'
@@ -94,9 +94,9 @@ export function ImportTargetDialog({ open, onCancel, events, defaultNewName, run
             <button type="button" data-testid="import-target-cancel" onClick={onCancel} disabled={busy} className={cn(BTN_SECONDARY, 'disabled:opacity-40')}>
               Cancel
             </button>
-            <button type="submit" data-testid="import-confirm" disabled={!ready || busy} className={cn(BTN_PRIMARY, 'disabled:opacity-40 disabled:cursor-not-allowed')}>
-              {busy ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Importing…</> : 'Import'}
-            </button>
+            <ActionButton type="submit" data-testid="import-confirm" pending={busy} pendingLabel="Importing…" disabled={!ready} spinnerClassName="w-3.5 h-3.5" className={cn(BTN_PRIMARY, 'disabled:opacity-40 disabled:cursor-not-allowed')}>
+              Import
+            </ActionButton>
           </div>
         </form>
       </DialogContent>

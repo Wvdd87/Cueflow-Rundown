@@ -1,5 +1,8 @@
 'use client'
 
+import { useState } from 'react'
+import { ActionButton, reportActionError } from '@/components/feedback/feedback'
+import { timed } from '@/lib/actionFeedback'
 import Link from 'next/link'
 import { LayoutTemplate, Plus, Trash2, MoreHorizontal } from 'lucide-react'
 import { createFromTemplate, deleteRundown } from '@/app/actions/rundowns'
@@ -13,9 +16,16 @@ import { toast } from 'sonner'
 import type { Rundown } from '@/lib/supabase/types'
 
 export function TemplateCard({ template }: { template: Rundown }) {
+  // Stays "Creating…" until the redirect to the new rundown lands.
+  const [using, setUsing] = useState(false)
   async function handleUse() {
-    const result = await createFromTemplate(template.id) // redirects on success
-    if (result?.error) toast.error(result.error)
+    if (using) return
+    setUsing(true)
+    const result = await timed('createFromTemplate', () => createFromTemplate(template.id)) // redirects on success
+    if (result?.error) {
+      setUsing(false)
+      reportActionError(`Couldn't create from template: ${result.error}`, () => { void handleUse() })
+    }
   }
 
   async function handleDelete() {
@@ -52,13 +62,17 @@ export function TemplateCard({ template }: { template: Rundown }) {
         </DropdownMenu>
       </div>
       <p className="font-cond text-[10px] font-bold uppercase tracking-[0.14em] text-[#888b96] mb-3">Template</p>
-      <button
+      <ActionButton
         data-testid="use-template"
         onClick={handleUse}
+        pending={using}
+        pendingLabel="Creating…"
+        icon={<Plus className="w-3.5 h-3.5" />}
+        spinnerClassName="w-3.5 h-3.5"
         className="inline-flex items-center gap-1.5 h-8 px-3 font-cond text-[10px] font-bold uppercase tracking-[0.12em] bg-[#16161c] text-[#c8c9d0] border border-[#2e2e38] hover:border-[#3a3a48] hover:text-[#eef0f3] cursor-pointer transition-colors"
       >
-        <Plus className="w-3.5 h-3.5" /> Use template
-      </button>
+        Use template
+      </ActionButton>
     </div>
   )
 }

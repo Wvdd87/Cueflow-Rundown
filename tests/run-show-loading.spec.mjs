@@ -1,10 +1,10 @@
 // Run via the guarded runner: node tests/e2e/run.mjs tests/run-show-loading.spec.mjs
 import { BASE } from './e2e/guard.mjs'
-// "Run show" click feedback: the button flips to a spinner + "Starting…" and
-// disables on the next frame after the click (before the take-control server
-// action returns), ignores repeat clicks, stays in that state until live mode
-// is on, and is restored with an error toast if starting fails.
-// Run: node tests/run-show-loading.spec.mjs   (dev server on localhost:3000)
+// "Run show" click feedback (the shared ActionButton pattern): the button is
+// disabled + aria-busy on the next frame after the click; the spinner +
+// "Starting…" appear after ~150 ms (no flicker on fast starts) and stay until
+// live mode is on; repeat clicks are ignored; on failure it is restored and an
+// error toast (with Retry) is shown.
 import { chromium } from 'playwright'
 const EMAIL = `runshow.${Math.floor(Math.random() * 1e6)}@example.com`
 let pass = 0, fail = 0
@@ -34,9 +34,13 @@ const clickAndReadNextFrame = () => page.evaluate(() => new Promise((resolve) =>
   requestAnimationFrame(() => resolve({
     text: b.textContent?.trim(),
     disabled: b.disabled,
-    spinner: !!b.querySelector('.animate-spin'),
+    busy: b.getAttribute('aria-busy') === 'true',
   }))
 }))
+const readBtn = () => page.evaluate(() => {
+  const b = document.querySelector('[data-testid="run-show-btn"]')
+  return { text: b?.textContent?.trim(), disabled: !!b?.disabled, spinner: !!b?.querySelector('svg[class*="animate-spin"]') }
+})
 
 try {
   await page.goto(`${BASE}/signup`, { waitUntil: 'networkidle' })
@@ -52,7 +56,7 @@ try {
   // ── failure path first: request fails → button restored + error toast ──
   mode = 'fail'
   const f = await clickAndReadNextFrame()
-  check(f.text === 'Starting…' && f.disabled && f.spinner, `loading state on next frame (${JSON.stringify(f)})`)
+  check(f.disabled && f.busy, `disabled + aria-busy on the next frame (${JSON.stringify(f)})`)
   await page.getByText(/Couldn't start the show/).first().waitFor({ timeout: 10000 })
   check(true, 'failure surfaces an error toast')
   await page.waitForTimeout(200)
@@ -62,7 +66,10 @@ try {
   // ── success path with a slow server action ─────────────────────────────
   mode = 'delay'; actionPosts = 0
   const s = await clickAndReadNextFrame()
-  check(s.text === 'Starting…' && s.disabled && s.spinner, `spinner + "Starting…" + disabled on the next frame (${JSON.stringify(s)})`)
+  check(s.disabled && s.busy && s.text === 'Run show', `disabled at once, no spinner flash yet (${JSON.stringify(s)})`)
+  await page.waitForTimeout(250)
+  const s2 = await readBtn()
+  check(s2.text === 'Starting…' && s2.disabled && s2.spinner, `spinner + "Starting…" after the 150 ms delay (${JSON.stringify(s2)})`)
   await btn().click({ force: true }).catch(() => {}) // double-click while starting
   await btn().click({ force: true }).catch(() => {})
   await page.waitForTimeout(700)
