@@ -28,7 +28,8 @@ Rules built into the helpers:
 2. **One action, not N.** The Next client sends server actions one at a time, so `Promise.all(ids.map(action))` runs serially. Use the bulk actions instead: `updateCues`, `upsertCells`, `restoreCues`, `moveCues`, `duplicateWithIds`, `groupWithId` and `insertCueAt`. They run their queries in parallel on the server.
 3. **No extra auth round trip.** `requireUserId` / `verifiedUser` (`src/lib/supabase/auth.ts`) use `getClaims()`, which verifies the ES256 session JWT locally against the cached signing key. RLS still applies to every query.
 4. **No per-row writes.** Rundown copy (duplicate, template, save as template) now inserts columns, cues and cells in bulk with generated ids.
-5. **Region.** Vercel functions run in `iad1` (Washington, D.C.). The Supabase project is in Europe, so every database round trip from a server action crosses the Atlantic (about 130 ms measured). See the PR for the setting to change.
+5. **Region.** Vercel functions must run in the same region as Supabase (now `dub1` for `eu-west-1`). In `iad1` every database round trip crossed the Atlantic (about 130 ms measured).
+6. **Cells RLS policy left as is.** A faster rewrite of the `cells` policy (a correlated `EXISTS` instead of `cue_id IN (all team cues)`) was evaluated for duplicate and left out: the measured gain was small and it would change a security rule.
 
 ## Measuring
 
@@ -38,4 +39,4 @@ In the browser console on any deployment:
 localStorage.setItem('debug:timing', '1')   // off: removeItem('debug:timing')
 ```
 
-Every editor action then logs `[timing] <action> <ms>ms`, with the action name and duration only (no data, ids, keys or URLs). Dashboard creates and export log the same way.
+Every editor action then logs `[timing] <action> <ms>ms`, with the action name and duration only (no data, ids, keys or URLs). `insertCueAt` and `duplicateWithIds` also print their server-side stage times, e.g. `(server: auth 8, insert 45, positions 60, cells 30, total 70ms)`. Dashboard creates and export log the same way.
