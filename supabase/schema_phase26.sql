@@ -6,7 +6,7 @@
 -- Touches no app tables. The table is unreachable over REST (RLS on, no
 -- policies, no grants); the only way in is the function below.
 -- Verify:  select id, pinged_at, pings, now() - pinged_at as age from public.keepalive;
--- Run in the Supabase SQL editor for project uzdclslxchlzwzklfikx
+-- Run in the Supabase SQL editor.
 -- ============================================================
 
 create table if not exists public.keepalive (

@@ -1,6 +1,6 @@
 -- ============================================================
 -- PHASE 17 — Script/talent text blocks + auto-duration from script length
--- Run in the Supabase SQL editor for project uzdclslxchlzwzklfikx
+-- Run in the Supabase SQL editor.
 -- ============================================================
 
 -- `scripts`: array of { id, content, collapsed } script/talent text blocks

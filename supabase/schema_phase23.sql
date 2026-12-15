@@ -4,7 +4,7 @@
 --   - per-link private notes (reuses share_private_notes — a token is a
 --     token regardless of which link table it came from)
 --   - file/image uploads to the cell-attachments bucket
--- Run in the Supabase SQL editor for project uzdclslxchlzwzklfikx
+-- Run in the Supabase SQL editor.
 -- ============================================================
 
 -- ------------------------------------------------------------

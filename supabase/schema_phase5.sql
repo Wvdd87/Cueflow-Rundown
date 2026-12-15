@@ -1,6 +1,6 @@
 -- ============================================================
 -- PHASE 5 — Editor polish: subtitle, status, option colours, private notes
--- Run in the Supabase SQL editor for project uzdclslxchlzwzklfikx
+-- Run in the Supabase SQL editor.
 -- ============================================================
 
 -- Cue subtitle (secondary line under the title)

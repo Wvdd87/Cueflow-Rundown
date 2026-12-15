@@ -1,6 +1,6 @@
 -- ============================================================
 -- PHASE 6 — Cue groups / headings
--- Run in the Supabase SQL editor for project uzdclslxchlzwzklfikx
+-- Run in the Supabase SQL editor.
 -- ============================================================
 
 -- A cue's parent group (null = top-level). A "group" is a cue with

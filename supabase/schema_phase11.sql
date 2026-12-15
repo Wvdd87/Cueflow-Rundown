@@ -1,6 +1,6 @@
 -- ============================================================
 -- PHASE 11 — Per-link share config (label + visible columns)
--- Run in the Supabase SQL editor for project uzdclslxchlzwzklfikx
+-- Run in the Supabase SQL editor.
 -- ============================================================
 
 alter table public.rundown_shares

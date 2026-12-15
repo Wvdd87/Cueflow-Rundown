@@ -1,6 +1,6 @@
 -- ============================================================
 -- PHASE 15 — Event date, location, archived
--- Run in the Supabase SQL editor for project uzdclslxchlzwzklfikx
+-- Run in the Supabase SQL editor.
 -- ============================================================
 
 alter table public.events add column if not exists event_date date;

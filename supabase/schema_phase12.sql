@@ -1,6 +1,6 @@
 -- ============================================================
 -- PHASE 12 — Rundown display and numbering settings
--- Run in the Supabase SQL editor for project uzdclslxchlzwzklfikx
+-- Run in the Supabase SQL editor.
 -- ============================================================
 
 ALTER TABLE rundowns

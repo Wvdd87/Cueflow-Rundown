@@ -1,6 +1,6 @@
 -- ============================================================
 -- PHASE 18 — File/image attachments on dropdown (and other) cells
--- Run in the Supabase SQL editor for project uzdclslxchlzwzklfikx
+-- Run in the Supabase SQL editor.
 -- ============================================================
 
 -- `attachments`: array of { url, name, type } uploaded files, independent of

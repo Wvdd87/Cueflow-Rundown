@@ -1,6 +1,6 @@
 -- ============================================================
 -- PHASE 4 — Advanced cells: mentions, variables, attachments
--- Run this in the Supabase SQL editor for project uzdclslxchlzwzklfikx
+-- Run this in the Supabase SQL editor.
 -- ============================================================
 
 -- ------------------------------------------------------------

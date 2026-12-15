@@ -1,6 +1,6 @@
 -- ============================================================
 -- PHASE 14 — Share private notes (per-token, cross-browser)
--- Run in the Supabase SQL editor for project uzdclslxchlzwzklfikx
+-- Run in the Supabase SQL editor.
 -- ============================================================
 
 create table if not exists public.share_private_notes (

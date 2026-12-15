@@ -6,7 +6,7 @@
 -- zero rows and every collaborator upload was rejected with 403 regardless
 -- of link validity. Fix: check link validity through a security-definer
 -- function (bypasses RLS), same pattern as every other collab_* function.
--- Run in the Supabase SQL editor for project uzdclslxchlzwzklfikx
+-- Run in the Supabase SQL editor.
 -- ============================================================
 
 drop policy if exists "collab links can upload cell attachments" on storage.objects;
