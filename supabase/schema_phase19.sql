@@ -1,6 +1,6 @@
 -- ============================================================
 -- PHASE 19 — "Not final" cue flag + rundown finalize warning
--- Run in the Supabase SQL editor for project uzdclslxchlzwzklfikx
+-- Run in the Supabase SQL editor.
 -- ============================================================
 
 -- Leaf cues only carry this — headings/groups are never "not final" (enforced

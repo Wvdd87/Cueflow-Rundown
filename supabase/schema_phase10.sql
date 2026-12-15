@@ -1,6 +1,6 @@
 -- ============================================================
 -- PHASE 10 — Sharing (read-only public links)
--- Run in the Supabase SQL editor for project uzdclslxchlzwzklfikx
+-- Run in the Supabase SQL editor.
 -- ============================================================
 
 -- A shareable token per rundown. mode kept for future "edit" links.

@@ -1,6 +1,6 @@
 -- ============================================================
 -- PHASE 8 — Rundown status states
--- Run in the Supabase SQL editor for project uzdclslxchlzwzklfikx
+-- Run in the Supabase SQL editor.
 -- New states: draft | awaiting_data | approved | finalized | rejected
 -- ============================================================
 

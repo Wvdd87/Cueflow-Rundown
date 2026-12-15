@@ -5,7 +5,7 @@
 --   - a lightweight single-leader system so a collaborator with
 --     can_run_show can actually drive the live show without
 --     colliding with the owner's broadcast
--- Run in the Supabase SQL editor for project uzdclslxchlzwzklfikx
+-- Run in the Supabase SQL editor.
 -- ============================================================
 
 -- ------------------------------------------------------------

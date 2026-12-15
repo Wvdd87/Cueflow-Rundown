@@ -1,6 +1,6 @@
 -- ============================================================
 -- PHASE 27 — Optional script text on read-only share links
--- Run in the Supabase SQL editor for project uzdclslxchlzwzklfikx
+-- Run in the Supabase SQL editor.
 -- ============================================================
 
 -- Per-link opt-in. Off by default: existing links keep not showing scripts.

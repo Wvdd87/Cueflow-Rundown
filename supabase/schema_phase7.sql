@@ -1,6 +1,6 @@
 -- ============================================================
 -- PHASE 7 — Soft-start auto-advance (auto-start chains)
--- Run in the Supabase SQL editor for project uzdclslxchlzwzklfikx
+-- Run in the Supabase SQL editor.
 -- ============================================================
 
 -- When true, a (soft-start) cue automatically starts as soon as the previous

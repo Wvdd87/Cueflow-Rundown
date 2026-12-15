@@ -1,6 +1,6 @@
 -- ============================================================
 -- PHASE 28 — Hide cues (keep a cue without running it)
--- Run in the Supabase SQL editor for project uzdclslxchlzwzklfikx
+-- Run in the Supabase SQL editor.
 -- ============================================================
 
 -- A hidden cue keeps its number but is skipped by timing, the live show and

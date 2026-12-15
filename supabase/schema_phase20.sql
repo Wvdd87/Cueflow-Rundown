@@ -1,6 +1,6 @@
 -- ============================================================
 -- PHASE 20 — Collaboration links (editable, role-based shared access)
--- Run in the Supabase SQL editor for project uzdclslxchlzwzklfikx
+-- Run in the Supabase SQL editor.
 --
 -- Phase 1 of #64: data model + link management + permission-gated cell
 -- editing and cue add/delete from an unauthenticated collaboration link.

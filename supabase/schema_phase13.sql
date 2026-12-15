@@ -1,6 +1,6 @@
 -- ============================================================
 -- PHASE 13 — Soft-delete trash for cues and columns
--- Run in the Supabase SQL editor for project uzdclslxchlzwzklfikx
+-- Run in the Supabase SQL editor.
 -- ============================================================
 
 ALTER TABLE cues

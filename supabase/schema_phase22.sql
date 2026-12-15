@@ -8,7 +8,7 @@
 -- (editable_columns, enforced in collab_upsert_cell from schema_phase20).
 -- Group/ungroup and rundown-level "project management" (settings, trash,
 -- templates, sharing, rename rundown) are intentionally NOT exposed here.
--- Run in the Supabase SQL editor for project uzdclslxchlzwzklfikx
+-- Run in the Supabase SQL editor.
 -- ============================================================
 
 -- Superseded by the richer, ungated versions below — schema_phase20/21 gated

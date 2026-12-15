@@ -6,7 +6,7 @@
 -- Existing RLS on rundowns already covers reads/writes; collaborators read
 -- rules through get_collab_rundown's `to_jsonb(r)`, which picks this column
 -- up automatically.
--- Run in the Supabase SQL editor for project uzdclslxchlzwzklfikx
+-- Run in the Supabase SQL editor.
 -- ============================================================
 
 alter table public.rundowns

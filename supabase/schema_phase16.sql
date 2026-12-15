@@ -1,6 +1,6 @@
 -- ============================================================
 -- PHASE 16 — Fix get_shared_rundown: filter soft-deleted cues & columns
--- Run in the Supabase SQL editor for project uzdclslxchlzwzklfikx
+-- Run in the Supabase SQL editor.
 -- ============================================================
 
 -- Previous versions omitted `deleted_at IS NULL` filters, causing soft-deleted

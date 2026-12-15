@@ -1,6 +1,6 @@
 -- ============================================================
 -- PHASE 9 — Trash / recovery (soft-delete rundowns)
--- Run in the Supabase SQL editor for project uzdclslxchlzwzklfikx
+-- Run in the Supabase SQL editor.
 -- ============================================================
 
 -- Soft-delete marker. Deleting a rundown sets deleted_at; the Trash view lists
